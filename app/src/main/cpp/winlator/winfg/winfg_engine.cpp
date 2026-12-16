@@ -8,13 +8,9 @@
 namespace winfg {
 namespace {
 
-// 2x: the guest layer synthesises at 0.35, not 0.5 - biased towards prev to
-// cut the double-exposure ghost on HUD/text ("iterative bring-up knob" in
-// layer.cpp). Kept for parity, since that is the tuning that was proven.
-// 3x/4x: evenly spaced; never exercised by the guest layer, so this is the
-// new ground native opens up and the first thing to judge by eye.
+// Evenly spaced between the two real frames. 2x used 0.35, biased towards prev to hide a double
+// image; that came from the synthesis pass reading the two motion fields swapped (record_impl.inc).
 float alphaFor(uint32_t k, uint32_t n) {
-    if (n <= 1) return 0.35f;
     return (float)(k + 1) / (float)(n + 1);
 }
 

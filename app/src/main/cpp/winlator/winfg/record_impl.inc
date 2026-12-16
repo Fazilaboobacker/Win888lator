@@ -647,8 +647,11 @@ static bool ensureScratch(FrameGen* fg, const DeviceDispatch* dd, VkDevice dev,
     // GENERAL (not SR): these internal flow images stay in GENERAL across the whole
     // record() (written as storage by expand, sampled here) — see the discard
     // transition at the top of record().
-    wImg(dd, dev, S.sSynth, 34, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, expA.view, samp, GEN);
-    wImg(dd, dev, S.sSynth, 35, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, expB.view, samp, GEN);
+    // The expand pass writes prev->curr motion to expA (binding 48, uFwd) and curr->prev to expB.
+    // The synthesis shader's names are the other way round: binding 34 is F10 = curr->prev and
+    // binding 35 is F01 = prev->curr, and it samples prev at x - alpha * F01.
+    wImg(dd, dev, S.sSynth, 34, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, expB.view, samp, GEN);
+    wImg(dd, dev, S.sSynth, 35, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, expA.view, samp, GEN);
 
     S.builtFor = ext; S.built = true; S.pool = pool;
     return true;
