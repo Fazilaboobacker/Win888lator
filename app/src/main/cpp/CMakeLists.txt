@@ -181,7 +181,8 @@ add_library(vulkan_renderer SHARED
 )
 
 # --- WFG (WinNative/Winlator Frame Generator, qwertypower / DEVAR Entertainment LLC, MIT) ---
-# COPIED unmodified from github.com/WinNative-Emu/WinNative app/src/main/cpp/wfg at WFG_UPSTREAM:
+# COPIED from github.com/WinNative-Emu/WinNative app/src/main/cpp/wfg at WFG_UPSTREAM (unmodified
+# except the SD888 modes in vkr_dis.c, see docs/SD888.md):
 # vkr_dis.c, vkr_dis.h, shaders/*.comp, LICENSE.wfg. Ours: vk_dispatch.h (stand-in for
 # WinNative's header), wfg_engine.{h,cpp}, gen_shaders.sh and the committed gen/shaders/*.spv.h
 # it produces. A static C library because the renderer targets force -std=c++17; the X11

@@ -2,7 +2,7 @@
 // WFG (WinNative/Winlator Frame Generator by qwertypower, DEVAR Entertainment LLC - MIT, see
 // LICENSE.wfg) behind the same contract as the LSFG and win-fg engines: prepare / plan /
 // process / generateInto on the compositor's own command stream. vkr_dis.c, vkr_dis.h and
-// shaders/ are WinNative's files unmodified (WFG_UPSTREAM in CMakeLists.txt names the commit).
+// shaders/ are WinNative's files, unmodified except vkr_dis.c's SD888 modes (WFG_UPSTREAM in CMakeLists.txt names the commit).
 #include <cstdint>
 #include <vulkan/vulkan.h>
 

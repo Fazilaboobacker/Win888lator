@@ -52,6 +52,18 @@
 
 #define DIS_DEFAULT_FLOW_MIN_SIDE 180u
 
+// Modes for Adreno 6xx (tuned for the Snapdragon 888's Adreno 660), where the stock flow takes
+// several times as long as on the Adreno 750 it was tuned on:
+//   0 STOCK  unchanged WFG
+//   1 CLEAN  the frame is shrunk in steps before the search (see VkrDis.shrink)
+//   2 ECO    CLEAN, plus a 120-pixel flow, no variational refinement and two Farneback iterations
+// Adreno 6xx gets ECO, everything else STOCK. To compare, with frame generation restarted after:
+//   adb shell setprop debug.sd888.wfg 0|1|2
+#define DIS_SD888_STOCK 0
+#define DIS_SD888_CLEAN 1
+#define DIS_SD888_ECO 2
+#define DIS_SD888_MIN_SIDE 120u
+
 // Flow estimators. DIS: sparse inverse search, densification and variational refinement.
 // Farneback: polynomial expansion and a windowed least-squares solve per level (dis_fb_*).
 #define DIS_ENGINE_DIS 0
@@ -158,6 +170,7 @@ struct VkrDis {
     VkPhysicalDeviceMemoryProperties mem_props;
 
     uint32_t flow_min_side;
+    int sd888_mode;          // DIS_SD888_*
     uint32_t target_fps;
     float refresh_rate;
 
@@ -176,6 +189,9 @@ struct VkrDis {
 
     DisImage color[DIS_SLOTS];
     DisImage flow_color[DIS_SLOTS];
+    // Step between the frame and the flow's level 0. One linear blit reads only 2x2 texels, so
+    // at 4:1 and beyond it skips most of the frame and fine detail flickers into the search.
+    DisImage shrink;
     DisImage grad;
     DisImage flow_luma[DIS_SLOTS];
     VkFormat luma_format;
@@ -540,6 +556,7 @@ static uint32_t dis_collect_images(VkrDis* d, DisImage** out, uint32_t cap) {
         DIS_PUSH(&d->flow_color[s]);
         DIS_PUSH(&d->flow_luma[s]);
     }
+    DIS_PUSH(&d->shrink);
     DIS_PUSH(&d->grad);
     for (uint32_t l = 0; l < DIS_MAX_LEVELS; l++) {
         DIS_PUSH(&d->flow_sparse[l]);
@@ -1289,6 +1306,7 @@ static void dis_destroy_images(VkrDis* d) {
     dis_destroy_image(d, &d->vr_dw[0]);
     dis_destroy_image(d, &d->vr_dw[1]);
     dis_destroy_image(d, &d->flow_refined);
+    dis_destroy_image(d, &d->shrink);
     dis_destroy_image(d, &d->hist[0]);
     dis_destroy_image(d, &d->hist[1]);
     dis_destroy_image(d, &d->side);
@@ -1307,6 +1325,14 @@ static void dis_destroy_images(VkrDis* d) {
     dis_destroy_image(d, &d->fb_l1);
 }
 
+// Halvings between the frame and the flow's level 0, so that no blit shrinks by more than about
+// 2:1 (3:1 for the first): 0 when the single blit is already fine.
+static uint32_t dis_shrink_steps(uint32_t full_h, uint32_t h) {
+    uint32_t steps = 0;
+    while (steps < 3u && (h << (steps + 1u)) * 10u <= full_h * 7u) steps++;
+    return steps;
+}
+
 static bool dis_create_resources(VkrDis* d, uint32_t w, uint32_t h, uint32_t full_w,
                                  uint32_t full_h, VkFormat format) {
     dis_destroy_images(d);
@@ -1322,6 +1348,12 @@ static bool dis_create_resources(VkrDis* d, uint32_t w, uint32_t h, uint32_t ful
                                   VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return false;
         if (!dis_create_image(d, &d->flow_luma[s], w, h, d->luma_format, L,
                               VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT)) return false;
+    }
+    const uint32_t steps = d->sd888_mode == DIS_SD888_STOCK ? 0u : dis_shrink_steps(full_h, h);
+    if (steps > 0 &&
+        !dis_create_image(d, &d->shrink, w << steps, h << steps, format, steps,
+                          VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
+        return false;
     }
     if (!dis_create_image(d, &d->grad, w, h, VK_FORMAT_R32G32_SFLOAT, L,
                           VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT)) return false;
@@ -1716,6 +1748,27 @@ VkrDis* vkr_dis_create(VkDevice device, VkPhysicalDevice physical_device) {
         if ((v = getenv("WFG_FB_WSIGMA")) != NULL) d->fb_window_sigma = (float)atof(v);
         if ((v = getenv("WFG_FB_PSIGMA")) != NULL) d->fb_poly_sigma = (float)atof(v);
     }
+    {
+        VkPhysicalDeviceProperties props;
+        memset(&props, 0, sizeof(props));
+        vkd.GetPhysicalDeviceProperties(physical_device, &props);
+        // "Adreno (TM) 660" from Qualcomm's driver, "Turnip Adreno (TM) 660" from Turnip.
+        const char* a = strstr(props.deviceName, "Adreno");
+        while (a && *a && (*a < '0' || *a > '9')) a++;
+        const bool a6xx = a && a[0] == '6' && a[1] >= '0' && a[1] <= '9' && a[2] >= '0' && a[2] <= '9';
+        d->sd888_mode = a6xx ? DIS_SD888_ECO : DIS_SD888_STOCK;
+        const char* mode = getenv("WFG_SD888");
+#ifdef __ANDROID__
+        char mode_prop[PROP_VALUE_MAX] = {0};
+        if (__system_property_get("debug.sd888.wfg", mode_prop) > 0) mode = mode_prop;
+#endif
+        if (mode && mode[0] >= '0' && mode[0] <= '2' && mode[1] == 0) d->sd888_mode = mode[0] - '0';
+        if (d->sd888_mode == DIS_SD888_ECO) {
+            d->fb_hybrid_vr = false;
+            d->fb_iterations = 2;
+        }
+        DIS_LOGI("WFG SD888 mode %d (%s)", d->sd888_mode, props.deviceName);
+    }
     dis_fb_moments(DIS_FB_POLY_N, d->fb_poly_sigma, d->fb_ig);
     DIS_LOGI("WFG flow estimator: %s",
              d->flow_engine == DIS_ENGINE_DIS ? "DIS"
@@ -1780,6 +1833,7 @@ void vkr_dis_configure(VkrDis* d, uint32_t flow_min_side, uint32_t target_fps, f
     uint32_t side = flow_min_side < DIS_FLOW_MIN_SIDE_FLOOR ? DIS_FLOW_MIN_SIDE_FLOOR
                   : (flow_min_side > DIS_FLOW_MIN_SIDE_CEIL ? DIS_FLOW_MIN_SIDE_CEIL
                                                             : flow_min_side);
+    if (d->sd888_mode == DIS_SD888_ECO && side > DIS_SD888_MIN_SIDE) side = DIS_SD888_MIN_SIDE;
     d->flow_min_side = side;
     d->target_fps = target_fps;
     d->refresh_rate = refresh_rate > 0.0f ? refresh_rate : 0.0f;
@@ -2265,8 +2319,41 @@ void vkr_dis_process(VkrDis* d, VkCommandBuffer cmd, VkImage source, uint32_t wi
     dis_barrier(cmd, flow_dst->image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                 VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-    dis_blit_rect(cmd, source, cx, cy, full_w, full_h,
-                  flow_dst->image, 0, 0, w, h, VK_FILTER_LINEAR);
+    if (d->shrink.image) {
+        const uint32_t steps = d->shrink.mip_levels;
+        dis_barrier(cmd, d->shrink.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+        dis_blit_rect(cmd, source, cx, cy, full_w, full_h,
+                      d->shrink.image, 0, 0, w << steps, h << steps, VK_FILTER_LINEAR);
+        for (uint32_t k = 1; k <= steps; k++) {
+            dis_barrier(cmd, d->shrink.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                        VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+            if (k < steps) {
+                dis_blit_mip(cmd, d->shrink.image, k - 1, k, w << (steps - k + 1), h << (steps - k + 1),
+                             w << (steps - k), h << (steps - k));
+            }
+        }
+        VkImageBlit last;
+        memset(&last, 0, sizeof(last));
+        last.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        last.srcSubresource.mipLevel = steps - 1u;
+        last.srcSubresource.layerCount = 1;
+        last.srcOffsets[1].x = (int32_t)(w * 2u);
+        last.srcOffsets[1].y = (int32_t)(h * 2u);
+        last.srcOffsets[1].z = 1;
+        last.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        last.dstSubresource.layerCount = 1;
+        last.dstOffsets[1].x = (int32_t)w;
+        last.dstOffsets[1].y = (int32_t)h;
+        last.dstOffsets[1].z = 1;
+        vkd.CmdBlitImage(cmd, d->shrink.image, VK_IMAGE_LAYOUT_GENERAL, flow_dst->image,
+                         VK_IMAGE_LAYOUT_GENERAL, 1, &last, VK_FILTER_LINEAR);
+    } else {
+        dis_blit_rect(cmd, source, cx, cy, full_w, full_h,
+                      flow_dst->image, 0, 0, w, h, VK_FILTER_LINEAR);
+    }
     for (uint32_t l = 1; l < L; l++) {
         dis_barrier(cmd, flow_dst->image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                     VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
