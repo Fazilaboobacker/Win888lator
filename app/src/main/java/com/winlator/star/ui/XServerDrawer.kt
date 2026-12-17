@@ -911,6 +911,46 @@ private fun LabeledSlider(
     }
 }
 
+/** The Classic drawer's look for the Snapdragon 888 options ([Sd888Panel]). */
+private object ClassicSd888Ui : Sd888Ui {
+    @Composable override fun Group(title: String, content: @Composable () -> Unit) {
+        Text(title, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+            modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 6.dp))
+        content()
+    }
+
+    @Composable override fun Toggle(title: String, hint: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+        ToggleRow(title, checked) { onChange(it) }
+        if (hint != null) Note(hint)
+    }
+
+    @Composable override fun Choice(title: String, hint: String?, options: List<String>, selected: Int, onPick: (Int) -> Unit) {
+        Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp,
+            modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 6.dp))
+        ModeChipGrid(options.mapIndexed { i, o -> Triple(o, i == selected) { onPick(i) } }, perRow = options.size.coerceIn(1, 4))
+        if (hint != null) Note(hint)
+    }
+
+    @Composable override fun Number(title: String, hint: String?, value: Float, range: ClosedFloatingPointRange<Float>,
+                                    step: Float, format: (Float) -> String, onPick: (Float) -> Unit) {
+        var live by remember(value) { mutableFloatStateOf(value) }
+        val stops = ((range.endInclusive - range.start) / step).roundToInt() - 1
+        LabeledSlider(title, live, range, { live = it }, { onPick(live); live = value }, steps = stops.coerceAtLeast(0), format = format)
+        if (hint != null) Note(hint)
+    }
+
+    @Composable override fun Note(text: String) {
+        Text(text, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), fontSize = 11.sp,
+            modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 2.dp))
+    }
+
+    @Composable override fun Action(title: String, hint: String?, label: String, onClick: () -> Unit) {
+        Spacer(Modifier.height(6.dp))
+        AccentButton(label, onClick = onClick)
+        if (hint != null) Note(hint)
+    }
+}
+
 // ───── Modern Accent Button ─────
 
 @Composable
@@ -950,6 +990,9 @@ private fun GraphicsContent(state: XServerDrawerState) {
 
     // Frame Generation pinned to the top of the Graphics tab.
     FrameGenSection(state)
+
+    // Core turns, heat FPS limit, WFG limits and the log (docs/SD888.md).
+    CollapsibleSection("Snapdragon 888", lead = "Win888lator") { Sd888Panel(ClassicSd888Ui) }
 
     // Present Mode selector (Vulkan renderer only) — directly under Frame Generation because the two
     // interact: while FG multiplies, the host present mode is forced to Mailbox (reflected live here).

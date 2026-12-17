@@ -5,6 +5,7 @@
  * launch code while the SurfaceView is still coming). */
 #include <jni.h>
 #include "framegen_bridge.h"
+#include "framegen_engine.h"
 
 JNIEXPORT void JNICALL
 Java_com_winlator_star_wayland_WaylandCompositor_nativeSetFrameGenEngine(JNIEnv *env, jclass clazz, jint kind) {
@@ -40,6 +41,15 @@ Java_com_winlator_star_wayland_WaylandCompositor_nativeSetWinFgTuning(JNIEnv *en
                                                                       jint model, jint perfPreset) {
     (void)env; (void)clazz;
     vkp_framegen_set_winfg_tuning((int)model, (int)perfPreset);
+}
+
+JNIEXPORT void JNICALL
+Java_com_winlator_star_wayland_WaylandCompositor_nativeSetWfgUserOptions(JNIEnv *env, jclass clazz,
+                                                                         jint stopFps, jint startFps,
+                                                                         jboolean halfSize) {
+    (void)env; (void)clazz;
+    fge_set_wfg_options(stopFps > 0 ? (uint32_t)stopFps : 0u, startFps > 0 ? (uint32_t)startFps : 0u,
+                        halfSize ? 1 : 0);
 }
 
 JNIEXPORT jint JNICALL

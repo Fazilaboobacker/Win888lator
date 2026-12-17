@@ -29,6 +29,9 @@ import kotlinx.coroutines.launch
 object PrepareShaders {
     private const val TAG = "PrepareShaders"
 
+    /** Shortcut extra: "1" = compile what was recorded before every start of this game (off by default). */
+    const val EVERY_START_KEY = "prepareEveryStart"
+
     sealed class State {
         /** Nothing recorded yet: the game has to be played once with its shader cache on. */
         object NotRecorded : State()
@@ -78,6 +81,9 @@ object PrepareShaders {
     }
 
     fun markedForNextStart(s: Shortcut): Boolean = flagOf(s).isFile
+
+    /** True when pipelines were recorded with the current driver since the last finished Prepare. */
+    fun hasNew(context: Context, s: Shortcut): Boolean = (state(context, s) as? State.Recorded)?.preparedAt == 0L
 
     fun isRunning(s: Shortcut): Boolean = running.get()?.first == s.file.path
 

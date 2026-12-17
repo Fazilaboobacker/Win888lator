@@ -47,6 +47,8 @@ void fge_stop(void);
 int fge_unavailable(void);
 void fge_configure(uint32_t multiplier, float flow_scale, float refresh_hz, int model,
                    int perf_preset);
+/* Win888lator: WFG's stop / start rates and half-size generated frames. Any thread, any time. */
+void fge_set_wfg_options(uint32_t stop_fps, uint32_t start_fps, int half_size);
 /* Build/rebuild the chain for this extent; the guest extent for the flow pyramid is the same
  * (the Wayland scene is the game's own size in fullscreen). 1 = chain valid. */
 int fge_prepare(uint32_t w, uint32_t h, VkFormat fmt);

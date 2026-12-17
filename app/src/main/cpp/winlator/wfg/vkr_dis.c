@@ -6,6 +6,8 @@
 // OpenCV's DISOpticalFlow, which adopted Till Kroeger's original OF_DIS.
 // See CREDITS.md for the full attribution.
 
+#include <stdatomic.h>
+
 #include "vkr_dis.h"
 
 #include "vk_dispatch.h"
@@ -112,9 +114,15 @@
 
 #define DIS_RATIO_HYST 0.10f
 
-// Source rate below which frame generation stops, and above which it starts again.
-#define DIS_MIN_SOURCE_FPS_OFF 20.0f
-#define DIS_MIN_SOURCE_FPS_ON 24.0f
+// Source rate below which frame generation stops, and above which it starts again. Win888lator: the
+// defaults; vkr_dis_set_user_options changes them while the game runs.
+#define DIS_MIN_SOURCE_FPS_OFF 20
+#define DIS_MIN_SOURCE_FPS_ON 24
+#define DIS_USER_FPS_FLOOR 5u
+#define DIS_USER_FPS_CEIL 60u
+static atomic_int g_user_fps_off = DIS_MIN_SOURCE_FPS_OFF;
+static atomic_int g_user_fps_on = DIS_MIN_SOURCE_FPS_ON;
+static atomic_int g_user_half = 0;
 
 #define DIS_VR_ALPHA 20.0f
 #define DIS_VR_DELTA 5.0f
@@ -178,6 +186,7 @@ struct VkrDis {
     VkExtent2D built_full_extent;
     VkrDisContentRect content;
     uint32_t built_min_side;
+    bool built_half;         // generated frames are drawn at half size (vkr_dis_set_user_options)
     VkFormat built_format;
     uint32_t levels;
     bool built;
@@ -1367,7 +1376,11 @@ static bool dis_create_resources(VkrDis* d, uint32_t w, uint32_t h, uint32_t ful
     }
     if (!dis_create_image(d, &d->flow_dense, w, h, VK_FORMAT_R32G32_SFLOAT, L,
                           VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT)) return false;
-    if (!dis_create_image(d, &d->interp_out, full_w, full_h, VK_FORMAT_R8G8B8A8_UNORM, 1,
+    // Half size: the interpolate shader works in its output's own size, and dis_render_into's
+    // linear blit stretches the result to the target.
+    const uint32_t out_w = d->built_half ? (full_w + 1u) / 2u : full_w;
+    const uint32_t out_h = d->built_half ? (full_h + 1u) / 2u : full_h;
+    if (!dis_create_image(d, &d->interp_out, out_w, out_h, VK_FORMAT_R8G8B8A8_UNORM, 1,
                           VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) {
         return false;
     }
@@ -1839,6 +1852,18 @@ void vkr_dis_configure(VkrDis* d, uint32_t flow_min_side, uint32_t target_fps, f
     d->refresh_rate = refresh_rate > 0.0f ? refresh_rate : 0.0f;
 }
 
+void vkr_dis_set_user_options(uint32_t stop_fps, uint32_t start_fps, bool half_size) {
+    if (stop_fps < DIS_USER_FPS_FLOOR) stop_fps = DIS_USER_FPS_FLOOR;
+    if (stop_fps > DIS_USER_FPS_CEIL) stop_fps = DIS_USER_FPS_CEIL;
+    if (start_fps < stop_fps + 2u) start_fps = stop_fps + 2u;
+    if (start_fps > DIS_USER_FPS_CEIL + 2u) start_fps = DIS_USER_FPS_CEIL + 2u;
+    atomic_store(&g_user_fps_off, (int)stop_fps);
+    atomic_store(&g_user_fps_on, (int)start_fps);
+    atomic_store(&g_user_half, half_size ? 1 : 0);
+    DIS_LOGI("WFG options: stops below %u fps, starts at %u fps, generated frames %s", stop_fps,
+             start_fps, half_size ? "half size" : "full size");
+}
+
 void vkr_dis_set_debug_flow(VkrDis* d, bool debug_flow) {
     if (!d) return;
     d->debug_flow = debug_flow;
@@ -1850,6 +1875,7 @@ bool vkr_dis_needs_rebuild(const VkrDis* d, uint32_t width, uint32_t height, VkF
     return !d->built || d->built_full_extent.width != width ||
            d->built_full_extent.height != height || d->built_format != format ||
            d->built_min_side != d->flow_min_side ||
+           d->built_half != (atomic_load(&g_user_half) != 0) ||
            d->content.width != content.width || d->content.height != content.height;
 }
 
@@ -1875,8 +1901,9 @@ bool vkr_dis_prepare(VkrDis* d, uint32_t width, uint32_t height, VkFormat format
     if (h < DIS_MIN_EXTENT) h = DIS_MIN_EXTENT;
 
     const uint32_t levels = dis_levels_for(w, h);
+    const bool half = atomic_load(&g_user_half) != 0;
 
-    if (d->built && d->built_extent.width == w && d->built_extent.height == h &&
+    if (d->built && d->built_half == half && d->built_extent.width == w && d->built_extent.height == h &&
         d->built_full_extent.width == width && d->built_full_extent.height == height &&
         d->built_format == format && d->built_min_side == d->flow_min_side && d->levels == levels &&
         d->content.width == content.width && d->content.height == content.height) {
@@ -1906,6 +1933,7 @@ bool vkr_dis_prepare(VkrDis* d, uint32_t width, uint32_t height, VkFormat format
     }
 
     d->levels = levels;
+    d->built_half = half;
 
     if (!dis_create_resources(d, w, h, content.width, content.height, format)) {
         DIS_LOGW("WFG resource build failed at %ux%u; frame generation unavailable", w, h);
@@ -2033,8 +2061,9 @@ uint32_t vkr_dis_plan(VkrDis* d, uint32_t capacity, uint64_t source_frames) {
     // 20 fps it collapses to the repeat (13.1 against 12.1) - the motion between two real frames
     // outruns the search - and every generated frame also waits for the next real one, 50-66 ms
     // there. Off below 20, back on above 24, so a game around the limit does not flicker on and off.
-    const bool fast_enough = cur > 0 ? source_rate >= DIS_MIN_SOURCE_FPS_OFF
-                                     : source_rate >= DIS_MIN_SOURCE_FPS_ON;
+    // Win888lator: 20 and 24 are the defaults, the user can change both (vkr_dis_set_user_options).
+    const bool fast_enough = source_rate >= (float)atomic_load(cur > 0 ? &g_user_fps_off
+                                                                       : &g_user_fps_on);
     const bool generate = fast_enough && (cur > 0 ? (ratio >= DIS_MIN_GEN_RATIO - DIS_RATIO_HYST)
                                                   : (ratio >= DIS_MIN_GEN_RATIO));
 
@@ -2563,6 +2592,8 @@ static void dis_render_into(VkrDis* d, VkCommandBuffer cmd, float t, int layer, 
                             VkImage base_image) {
     const uint32_t w = d->content.width;
     const uint32_t h = d->content.height;
+    const uint32_t ow = d->interp_out.extent.width;    // half of w x h in the half-size mode
+    const uint32_t oh = d->interp_out.extent.height;
 
     DisInterpPC ipc;
     ipc.t = t;
@@ -2573,8 +2604,8 @@ static void dis_render_into(VkrDis* d, VkCommandBuffer cmd, float t, int layer, 
     vkd.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, d->pipeline_layout, 0, 1,
                               &d->interp_sets[d->active_slot][d->hist_parity], 0, NULL);
     vkd.CmdPushConstants(cmd, d->pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ipc), &ipc);
-    vkd.CmdDispatch(cmd, (w + DIS_LOCAL_SIZE - 1) / DIS_LOCAL_SIZE,
-                    (h + DIS_LOCAL_SIZE - 1) / DIS_LOCAL_SIZE, 1);
+    vkd.CmdDispatch(cmd, (ow + DIS_LOCAL_SIZE - 1) / DIS_LOCAL_SIZE,
+                    (oh + DIS_LOCAL_SIZE - 1) / DIS_LOCAL_SIZE, 1);
     DIS_PROF(cmd, "interp shader");
 
     dis_barrier(cmd, d->interp_out.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
@@ -2633,7 +2664,7 @@ static void dis_render_into(VkrDis* d, VkCommandBuffer cmd, float t, int layer, 
         }
     }
 
-    dis_blit_rect(cmd, d->interp_out.image, 0, 0, w, h,
+    dis_blit_rect(cmd, d->interp_out.image, 0, 0, ow, oh,
                   target_image, tx, ty, tw, th, VK_FILTER_LINEAR);
 
     dis_barrier(cmd, d->interp_out.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,

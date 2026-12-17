@@ -15,6 +15,9 @@ namespace wfg {
 constexpr uint32_t kMinSideFast = 180;
 constexpr uint32_t kMinSideBalance = 252;
 
+// Win888lator: the user's stop / start rates and half-size generated frames, for this library's WFG.
+void setUserOptions(uint32_t stopFps, uint32_t startFps, bool halfSize);
+
 class Engine {
 public:
     Engine() = default;

@@ -924,6 +924,14 @@ internal object SettingsRegistry {
             visible = { env, _ -> gameScope(env) },
         ),
         SettingDef(
+            id = "performance.prepareEveryStart", category = "performance", group = T("Caches"), level = SIMPLE,
+            label = T("Prepare shaders before every start"), tech = T("Fossilize replay at launch"),
+            help = T("Builds the shaders recorded in earlier play before the game loads, so the start takes longer. The first time you play a game nothing is recorded yet. Skipped when there is nothing new."),
+            control = { _, _ -> Control.Toggle },
+            game = builtIn10(com.winlator.star.core.PrepareShaders.EVERY_START_KEY, false),
+            visible = { env, _ -> gameScope(env) },
+        ),
+        SettingDef(
             id = "performance.fexCache", category = "performance", group = T("Caches"), level = SIMPLE,
             label = T("FEX code cache"), tech = T("FEX_DISKCACHE"),
             help = T("Keeps the game code FEX has translated between starts, so less has to be translated again. Each FEX version has its own cache."),

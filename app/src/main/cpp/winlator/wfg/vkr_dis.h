@@ -34,6 +34,12 @@ void vkr_dis_destroy(VkrDis* dis);
 void vkr_dis_configure(VkrDis* dis, uint32_t flow_min_side, uint32_t target_fps,
                        float refresh_rate);
 
+// Win888lator (docs/SD888.md): settings for every WFG instance in this library, from any thread, live.
+// Generation stops below stop_fps real frames per second and starts again at start_fps (kept at least
+// 2 above, so a game near the limit does not flicker). half_size draws the generated frames at half
+// the width and height and stretches them; real frames stay full size.
+void vkr_dis_set_user_options(uint32_t stop_fps, uint32_t start_fps, bool half_size);
+
 void vkr_dis_set_debug_flow(VkrDis* dis, bool debug_flow);
 
 bool vkr_dis_needs_rebuild(const VkrDis* dis, uint32_t width, uint32_t height,

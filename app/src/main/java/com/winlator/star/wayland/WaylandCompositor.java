@@ -507,6 +507,9 @@ public final class WaylandCompositor {
     /** Win-FG Native only: interpolation model (3/4) and performance preset (0..2). */
     public static native void nativeSetWinFgTuning(int model, int perfPreset);
 
+    /** WFG only: as {@code VulkanRenderer.nativeSetWfgUserOptions}. */
+    public static native void nativeSetWfgUserOptions(int stopFps, int startFps, boolean halfSize);
+
     /** Same codes as {@code VulkanRenderer.getFrameGenProblem()}: -1 not known yet (the compositor's
      *  device is not up), 0 fine, 1 the driver lacks what the selected engine needs
      *  ({@link #nativeFrameGenCapsReason()} says what), 2 the engine failed to start. */

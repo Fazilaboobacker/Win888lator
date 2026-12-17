@@ -649,7 +649,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
             try {
                 final int mask = affinityTargetMask;
                 final String exe = affinityTargetExe;
-                if (mask != 0 && exe != null) {
+                // Core turns (sd888) pick the cores themselves, within this same mask.
+                if (mask != 0 && exe != null && !com.winlator.star.sd888.Sd888Session.holdsAffinity()) {
                     // Resolve/refresh the game's LINUX pid (winhandler pids are Windows pids, unusable with
                     // /proc). Cheap in steady state — only re-scans /proc when the cached pid has died.
                     int lpid = affinityLinuxPid;
@@ -4601,6 +4602,68 @@ public class XServerDisplayActivity extends AppCompatActivity {
         else applyWinFgNative(0, flow, resolvedFrameGenModel(), resolvedFrameGenPerfPreset());
     }
 
+    /** The FPS limit in force after the heat limit (applyFpsLimit), 0 = none. */
+    private volatile int fpsLimitInForce = 0;
+
+    /** What the Snapdragon 888 options need from this screen (sd888.Sd888Session). */
+    private final com.winlator.star.sd888.Sd888Session.Host sd888Host = new com.winlator.star.sd888.Sd888Session.Host() {
+        @Override public boolean playing() { return sessionInForeground && !exiting; }
+        @Override public float realFps() {
+            float fps = sessionFpsOn ? sessionFps.getCurrentFPS() : 0f;
+            if (fps > 0f) return fps;
+            float[] st = sd888FrameGenStats();
+            return st != null ? st[2] : 0f;
+        }
+        @Override public float shownFps() {
+            float[] st = sd888FrameGenStats();
+            return st != null && st[3] > 0f ? st[3] : realFps();
+        }
+        @Override public int allowedCores() {
+            int mask = affinityTargetMask;
+            return (mask != 0 ? mask : taskAffinityMask) & 0xff;
+        }
+        @Override public int fpsLimit() { return fpsLimitInForce; }
+        @Override public void onHeatLimit() {
+            runOnUiThread(() -> { if (!exiting && xServer != null) reapplyFpsLimit(); });
+        }
+        @Override public void onWfgOptions(com.winlator.star.sd888.Sd888Settings s) {
+            pushWfgUserOptions(s);
+            if (waylandMode || !wfgNativeSession()) return;
+            com.winlator.star.renderer.vulkan.VulkanRenderer vkr = vulkanRendererOrNull();
+            if (vkr != null) vkr.setFrameGenTuning(XServerDrawerState.INSTANCE.getFrameGenFlowScale().getValue(),
+                currentDisplayRefreshHz(), wfgCaptureHeight(s));
+        }
+    };
+
+    /** The renderer's frame-gen numbers while a native engine generates, else null. */
+    private float[] sd888FrameGenStats() {
+        if (!nativeFgLocksHeld) return null;
+        try {
+            com.winlator.star.renderer.vulkan.VulkanRenderer vkr = waylandMode ? null : vulkanRendererOrNull();
+            float[] st = waylandMode ? com.winlator.star.wayland.WaylandCompositor.nativeFrameGenStats()
+                : vkr != null ? vkr.getFrameGenStats() : null;
+            return st != null && st.length >= 4 ? st : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** WFG's stop / start rates and half-size frames go to the library that generates in this session. */
+    private void pushWfgUserOptions(com.winlator.star.sd888.Sd888Settings s) {
+        final boolean half = s.getWfgSize() == com.winlator.star.sd888.WfgSize.HALF;
+        try {
+            if (waylandMode) com.winlator.star.wayland.WaylandCompositor.nativeSetWfgUserOptions(s.getWfgStop(), s.getWfgStart(), half);
+            else com.winlator.star.renderer.vulkan.VulkanRenderer.nativeSetWfgUserOptions(s.getWfgStop(), s.getWfgStart(), half);
+        } catch (Throwable t) {
+            Log.w("XServerDisplayActivity", "WFG options not applied", t);
+        }
+    }
+
+    /** "Game size": WFG works at the game's own height and the result is enlarged. On Wayland it always does. */
+    private static int wfgCaptureHeight(com.winlator.star.sd888.Sd888Settings s) {
+        return s.getWfgSize() == com.winlator.star.sd888.WfgSize.GAME ? Container.FG_CAPTURE_HEIGHT_GAME : 0;
+    }
+
     /** WFG flow resolution: 1 = Balance (252 px on the short side), 2 = Fast (180 px). */
     private static final int WFG_PERF_PRESET = 1;
 
@@ -4610,6 +4673,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
      * may add per game frame.
      */
     private void applyWfgNative(int multiplier, float flowScale) {
+        final com.winlator.star.sd888.Sd888Settings sd888 = com.winlator.star.sd888.Sd888Prefs.load(this);
+        pushWfgUserOptions(sd888);
         if (waylandMode) {
             applyWaylandFrameGen(multiplier, flowScale, 0, WFG_PERF_PRESET);
             return;
@@ -4623,7 +4688,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             + " preset=" + WFG_PERF_PRESET + " refresh=" + currentDisplayRefreshHz());
         vkr.setFrameGenEngine(com.winlator.star.renderer.vulkan.VulkanRenderer.FG_ENGINE_WFG);
         vkr.setWinFgTuning(4, WFG_PERF_PRESET);
-        vkr.setFrameGenTuning(flowScale, currentDisplayRefreshHz(), 0);
+        vkr.setFrameGenTuning(flowScale, currentDisplayRefreshHz(), wfgCaptureHeight(sd888));
         vkr.setFrameGenArmed(multiplier >= 2, multiplier);
         applyEffectivePresentMode();
         applyNativeFgLocks(multiplier >= 2);
@@ -6042,6 +6107,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         installerWatchHandler.removeCallbacks(installerWatchRunnable);
         gameExitWatchHandler.removeCallbacks(gameExitWatchRunnable);
         affinityReapplyHandler.removeCallbacks(affinityReapplyRunnable);
+        com.winlator.star.sd888.Sd888Session.stop();
         stopDxApiDetection();
         // Ubisoft launch report: the process sampler stops with the session (only runs with the report switched on).
         if (ubisoftDiagReportOn) com.winlator.star.store.UbisoftDiag.stopSampler();
@@ -8241,6 +8307,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         // Release the no-root Samsung Galaxy performance boost on game exit (no-op off Samsung).
         com.winlator.star.perf.galaxy.GalaxyPerfManager.stop();
         com.winlator.star.perf.GameThreadHints.stop();
+        com.winlator.star.sd888.Sd888Session.stop();
         // Clear the cross-vendor "game is running" signal.
         com.winlator.star.perf.GameModeSignal.exitGameplay(this);
         unregisterGyroSensor();
@@ -10184,9 +10251,14 @@ public class XServerDisplayActivity extends AppCompatActivity {
         sb.append("#driver=").append(gameCacheDriverIdentity(shortcut, container)).append('\n');
         if (!FileUtils.writeString(new File(dir, "launch-env.txt"), sb.toString()))
             Log.w("XServerDisplayActivity", "caches: could not save the Prepare shaders env");
-        // Marked on the game page after a driver change: compile the recorded pipelines now, with this launch's driver
-        // setup, before the game starts (launch worker thread, right before startEnvironmentComponents).
-        if (com.winlator.star.core.PrepareShaders.INSTANCE.markedForNextStart(shortcut)) {
+        // Marked on the game page after a driver change, or "Prepare shaders before every start" (off by default) with
+        // something recorded since the last run: compile the recorded pipelines now, with this launch's driver setup,
+        // before the game starts (launch worker thread, right before startEnvironmentComponents).
+        final boolean marked = com.winlator.star.core.PrepareShaders.INSTANCE.markedForNextStart(shortcut);
+        final boolean everyStart = "1".equals(shortcut.getExtra(com.winlator.star.core.PrepareShaders.EVERY_START_KEY));
+        if (everyStart && !marked && !com.winlator.star.core.PrepareShaders.INSTANCE.hasNew(this, shortcut))
+            Log.i("XServerDisplayActivity", "caches: prepare before every start: nothing new recorded, skipped");
+        if (marked || (everyStart && com.winlator.star.core.PrepareShaders.INSTANCE.hasNew(this, shortcut))) {
             com.winlator.star.core.PrepareShaders.INSTANCE.markForNextStart(shortcut, false);
             preloaderDialog.step(4, "Preparing shaders…");
             String err = com.winlator.star.core.PrepareShaders.INSTANCE.run(this, shortcut, p -> {
@@ -13565,6 +13637,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 @Override public float fps() { return sessionFpsOn ? sessionFps.getCurrentFPS() : 0f; }
                 @Override public int refreshHz() { return XServerDrawerState.INSTANCE.getCurrentRefreshRate().getValue(); }
             }));
+
+        // Snapdragon 888 options (docs/SD888.md): core turns, heat FPS limit and their log. All off by default.
+        com.winlator.star.sd888.Sd888Session.start(this, sd888Host);
 
         // Standalone FPS limiter (guest-side, via the X11 Present extension): apply the resolved
         // per-game/container value up front, independent of the frame-gen engine. The in-game toggle
@@ -18372,6 +18447,9 @@ return true;
     // the guest by pacing its IdleNotify (so the game itself slows -> in-game HUD reflects it, GPU
     // drops). Also feeds the renderer's SurfaceControl frame-rate hint (active in Vulkan native mode).
     private void applyFpsLimit(int fps) {
+        // The heat FPS limit (sd888) can only lower the user's limit, never raise it.
+        fps = com.winlator.star.sd888.HeatLimit.lower(fps, com.winlator.star.sd888.Sd888Session.heatFps());
+        fpsLimitInForce = fps;
         // Capture the un-guarded cap (the limiter value, 0 = uncapped) BEFORE the lsfg guard zeroes
         // the local `fps`. VRR votes the DISPLAYED rate, which in the lsfg-governs case is cap x mult
         // even though the present pacer steps aside (fps -> 0). This is the only place the two diverge.

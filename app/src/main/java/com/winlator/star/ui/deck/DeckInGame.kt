@@ -1450,6 +1450,9 @@ internal fun PerformancePage(state: XServerDrawerState) {
         )
     }
 
+    // Core turns, heat FPS limit, WFG limits and the log (docs/SD888.md).
+    com.winlator.star.ui.Sd888Panel(LabSd888Ui)
+
     IgSectionLabel(L("Device power"))
     var perfDialog by remember { mutableStateOf(false) }
     val fromShortcut by DeckInGameState.launchedFromShortcut.collectAsState()

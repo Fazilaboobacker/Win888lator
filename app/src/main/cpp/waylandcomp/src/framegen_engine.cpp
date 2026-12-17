@@ -232,6 +232,10 @@ void fge_configure(uint32_t multiplier, float flow_scale, float refresh_hz, int 
     else if (g_lsfg) g_lsfg->configure(multiplier, 0, flow_scale, refresh_hz);
 }
 
+void fge_set_wfg_options(uint32_t stop_fps, uint32_t start_fps, int half_size) {
+    wfg::setUserOptions(stop_fps, start_fps, half_size != 0);
+}
+
 int fge_prepare(uint32_t w, uint32_t h, VkFormat fmt) {
     if (g_kind == 2) return g_wfg && g_wfg->prepare(w, h, fmt) ? 1 : 0;
     if (g_kind == 1) return g_winfg && g_winfg->prepare(w, h, fmt) ? 1 : 0;

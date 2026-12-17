@@ -415,6 +415,7 @@ private fun gameLayout(wine: Boolean): List<CTab> = listOfNotNull(
                 CRow("performance.translator", L("Emulator (32-bit)")),
                 CRow("performance.translator64", L("Emulator (64-bit)")),
                 CRow("performance.shaderCache", L("Shader cache")),
+                CRow("performance.prepareEveryStart", L("Prepare shaders before every start")),
                 CRow("performance.fexCache", L("FEX code cache")),
                 CRow("performance.cacheSize", L("Cache size")),
             )),

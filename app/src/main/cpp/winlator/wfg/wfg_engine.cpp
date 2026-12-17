@@ -12,6 +12,10 @@ VkDispatch wfg_vkd = {};
 
 namespace wfg {
 
+void setUserOptions(uint32_t stopFps, uint32_t startFps, bool halfSize) {
+    vkr_dis_set_user_options(stopFps, startFps, halfSize);
+}
+
 bool Engine::init(const VkTable& table, VkPhysicalDevice phys, VkDevice dev) {
 #define X(n) wfg_vkd.n = table.n;
     WFG_VK_FUNCS(X)

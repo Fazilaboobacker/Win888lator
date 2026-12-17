@@ -20,6 +20,9 @@ int fge_unavailable(void) { return 1; }
 void fge_configure(uint32_t multiplier, float flow_scale, float refresh_hz, int model, int perf_preset) {
     (void)multiplier; (void)flow_scale; (void)refresh_hz; (void)model; (void)perf_preset;
 }
+void fge_set_wfg_options(uint32_t stop_fps, uint32_t start_fps, int half_size) {
+    (void)stop_fps; (void)start_fps; (void)half_size;
+}
 int fge_prepare(uint32_t w, uint32_t h, VkFormat fmt) { (void)w; (void)h; (void)fmt; return 0; }
 uint32_t fge_plan(uint32_t capacity, uint64_t source_frames, float presented_rate) {
     (void)capacity; (void)source_frames; (void)presented_rate; return 0;
