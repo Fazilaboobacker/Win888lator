@@ -131,6 +131,7 @@ struct VkTable {
 
 // Native (compositor-side) LSFG frame generation — capability gate.
 #include "lsfg/lsfg_probe.h"
+#include "wfg/fg_timeline.h"
 #include <memory>
 #include <string>
 
@@ -589,10 +590,12 @@ private:
     // slot. All presents for one source frame are queued together: with FIFO
     // the driver then shows them on consecutive vblanks, so the pacing falls
     // out of the present mode for free - no sleeps, no render-mode change.
-    static constexpr uint32_t kMaxPresentsPerFrame = 4;   // 1 real + up to 3 generated
+    static constexpr uint32_t kMaxPresentsPerFrame = 5;   // 1 real + up to 3 generated; even frames: up to 5 in all
     struct FrameGenPlan {
         uint32_t generations = 0;
         uint32_t presents    = 1;
+        // Even frames (wfg/fg_timeline.h): the real frame itself is only shown when a refresh falls on it.
+        bool     showReal    = true;
         uint32_t imgIdx[kMaxPresentsPerFrame] = {};
     };
     FrameGenPlan fgPlan_{};
@@ -643,6 +646,12 @@ private:
     bool     fgContentLive_     = false;
     uint32_t fgGuardLog_        = 0;
     std::atomic<uint64_t> fgContentSerial_{0};   // bumped by every window content update
+    std::atomic<uint64_t> fgContentNs_{0};       // when that was
+    bool     fgDuplicate_       = false;         // this draw shows no new game frame (noteContent)
+    fgtime::Timeline fgTimeline_;
+    void     noteContent();
+    bool     evenFramesActive() const;
+    void     planEvenFrames(uint32_t capacity);
     void     guardPresentQueue();
     uint32_t fgPresentAccum_    = 0;
     std::chrono::steady_clock::time_point fgRateWindowStart_{};
@@ -854,6 +863,12 @@ private:
     std::atomic<bool> fbResized{false};
     std::mutex        renderMutex;
     std::mutex        dirtyMutex;
+    // Wakes the render thread after one of the flags it waits for was set. Taking the mutex first means the thread is
+    // either not yet past its check of the flags or already asleep, so the wake-up can't fall in between and get lost.
+    void wakeRenderer() {
+        { std::lock_guard<std::mutex> lk(dirtyMutex); }
+        dirtyCV.notify_one();
+    }
     std::condition_variable dirtyCV;
     std::shared_mutex frameMutex;
 

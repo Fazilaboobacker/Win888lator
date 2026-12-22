@@ -21,6 +21,13 @@ internal class PhoneSensors(private val thermal: File = File("/sys/class/thermal
         return off + if (online != null && present != null) present - online else emptySet()
     }
 
+    /** A core's clock now and the highest it may use now (the phone lowers that one as it warms up), in MHz. */
+    fun clockMhz(core: Int): Int? = khz(core, "scaling_cur_freq")
+    fun clockLimitMhz(core: Int): Int? = khz(core, "scaling_max_freq")
+
+    private fun khz(core: Int, name: String): Int? =
+        read(File(cpu, "cpu$core/cpufreq/$name"))?.toIntOrNull()?.takeIf { it > 0 }?.div(1000)
+
     private fun findBoard(): Pair<String, File>? {
         val zones = thermal.listFiles { _, n -> n.startsWith("thermal_zone") }.orEmpty()
             .mapNotNull { z -> read(File(z, "type"))?.let { it to File(z, "temp") } }

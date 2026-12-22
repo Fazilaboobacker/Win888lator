@@ -41,7 +41,9 @@ class Sd888LogicTest {
         assertEquals(listOf(7, 7, 6, 5, 4, 7), listOf(2.0, 8.0, 12.0, 22.0, 32.0, 42.0).map { at(it) })
         assertEquals(7, at(44.0, CoreTurns.Phase.PRIME_OUT))
         // The phone took a core itself: nobody else rests, the game needs what is left.
-        assertNull(at(46.0, CoreTurns.Phase.PRIME_OUT, setOf(6, 7)))
+        assertNull(at(45.0, CoreTurns.Phase.PRIME_OUT, setOf(4, 5)))
+        // Unless it is the fastest one, which stays out then: it must not come back into use by itself.
+        assertEquals(7, at(46.0, CoreTurns.Phase.PRIME_OUT, setOf(6, 7)))
         assertNull(at(48.0, CoreTurns.Phase.TURNS, setOf(7)))
         assertEquals(7, at(60.0))                                // starts over with the fastest
     }
@@ -68,6 +70,8 @@ class Sd888LogicTest {
         assertEquals(30, at(24.0, 50.5))
         assertEquals(30, at(30.0, 49.0))
         assertEquals(0, at(45.0, 49.5))
+        assertEquals(25, at(46.0, 52.0))
+        assertEquals(0, at(400.0, 35.0))                         // cooled down in a pause: straight back
     }
 
     @Test fun heatLimitOnlyLowers() {
@@ -90,6 +94,17 @@ class Sd888LogicTest {
         assertTrue(HeatLimit.START_OPTIONS.contains(d.heat.startAt) && HeatLimit.COOL_OPTIONS.contains(d.heat.coolFps))
     }
 
+    @Test fun wfgKeepsRunningAtTheHeldMinimum() {
+        val hold = HeatLimit.Settings(enabled = true, hold = true, holdMin = 16)
+        val s = Sd888Settings(wfgStop = 20, wfgStart = 24, heat = hold)
+        assertEquals(13 to 15, s.wfgStopInForce to s.wfgStartInForce)
+        assertEquals(20 to 24, s.copy(heat = hold.copy(hold = false)).let { it.wfgStopInForce to it.wfgStartInForce })
+        assertEquals(10 to 12, s.copy(wfgStop = 10, wfgStart = 12).let { it.wfgStopInForce to it.wfgStartInForce })
+        assertEquals(Sd888Settings().recommended(), Sd888Settings().recommended().recommended())
+        assertEquals(Sd888Settings().recommended(), Sd888Settings().recommended().checked())
+        assertEquals(HeatLimit.HOLD_AT_DEFAULT, Sd888Settings(heat = hold.copy(holdAt = 52.3)).checked().heat.holdAt, 0.0)
+    }
+
     @Test fun sensorsFromFiles() {
         val root = createTempDirectory()
         fun zone(dir: String, vararg files: Pair<String, String>) =
@@ -101,11 +116,14 @@ class Sd888LogicTest {
         zone("cooling_device2", "type" to "cpu-isolate7", "cur_state" to "1")
         zone("cooling_device3", "type" to "gpu", "cur_state" to "4")
         val cpu = File(root, "cpu").apply { mkdirs() }
+        File(cpu, "cpu4/cpufreq").mkdirs()
+        File(cpu, "cpu4/cpufreq/scaling_max_freq").writeText("1881600\n")
         File(cpu, "online").writeText("0-3,5-7\n"); File(cpu, "present").writeText("0-7\n")
         val p = PhoneSensors(File(root, "thermal"), cpu)
         assertEquals("xo-therm-step", p.board?.first)
         assertEquals(30.551, p.boardC()!!, 1e-9)
         assertEquals(setOf(4, 7), p.coresOff())
+        assertEquals(1881, p.clockLimitMhz(4)); assertNull(p.clockMhz(4)); assertNull(p.clockLimitMhz(0))
         val none = PhoneSensors(File(root, "nope"), File(root, "nope"))
         assertNull(none.board); assertNull(none.boardC()); assertNull(none.coresOff())
         root.deleteRecursively()
@@ -127,9 +145,10 @@ class Sd888LogicTest {
     }
 
     @Test fun logLine() {
-        val r = LogRow(12.04, 50.55, "TURNS", 7, setOf(6, 7), "0+1+2", 24.96f, 49.9f, "HOT", 25, 4.8f, "a \"b\", c")
-        assertEquals("12.0,50.6,TURNS,7,6+7,0+1+2,25.0,49.9,HOT,25,4.80,\"a 'b', c\"", r.csv())
-        assertEquals(LogRow.HEADER.split(',').size, 12)
+        val r = LogRow(12.04, 50.55, "TURNS", 7, setOf(6, 7), "0+1+2", 24.96f, 49.9f, "HOT", 25, 4.8f,
+            1651, 1881, 443, 73, 38, false, "a \"b\", c")
+        assertEquals("12.0,50.6,TURNS,7,6+7,0+1+2,25.0,49.9,HOT,25,4.80,1651,1881,443,73,38,0,\"a 'b', c\"", r.csv())
+        assertEquals(LogRow.HEADER.split(',').size, r.copy(event = "").csv().split(',').size)
         assertTrue(r.copy(boardC = null, resting = null, phoneOff = null).csv().startsWith("12.0,,TURNS,,?,"))
     }
 }

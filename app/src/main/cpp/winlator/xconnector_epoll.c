@@ -16,8 +16,6 @@
 #define MAX_EVENTS 10
 #define MAX_FDS 32
 
-struct epoll_event events[MAX_EVENTS];
-
 JNIEXPORT jint JNICALL
 Java_com_winlator_star_xconnector_XConnectorEpoll_createAFUnixSocket(JNIEnv *env, jobject obj,
                                                                 jstring path) {
@@ -63,7 +61,13 @@ Java_com_winlator_star_xconnector_XConnectorEpoll_doEpollIndefinitely(JNIEnv *en
     jmethodID handleNewConnection = (*env)->GetMethodID(env, cls, "handleNewConnection", "(I)V");
     jmethodID handleExistingConnection = (*env)->GetMethodID(env, cls, "handleExistingConnection", "(I)V");
 
-    int numFds = epoll_wait(epollFd, events, MAX_EVENTS, -1);
+    // On the stack: the X server, SysV shm and audio connectors each run this loop on a thread of their own,
+    // and one shared array let one connector's events overwrite another's.
+    struct epoll_event events[MAX_EVENTS];
+    // A signal (also a stop and continue) is no reason to end the server.
+    int numFds;
+    do numFds = epoll_wait(epollFd, events, MAX_EVENTS, -1);
+    while (numFds < 0 && errno == EINTR);
     for (int i = 0; i < numFds; i++) {
         if (events[i].data.fd == serverFd) {
             int clientFd = accept(serverFd, NULL, NULL);
@@ -216,7 +220,9 @@ Java_com_winlator_star_xconnector_XConnectorEpoll_waitForSocketRead(JNIEnv *env,
     pfds[1].fd = shutdownFd;
     pfds[1].events = POLLIN;
 
-    int res = poll(pfds, 2, -1);
+    int res;
+    do res = poll(pfds, 2, -1);
+    while (res < 0 && errno == EINTR);
     if (res < 0 || (pfds[1].revents & POLLIN)) return JNI_FALSE;
 
     if (pfds[0].revents & POLLIN) {
@@ -231,7 +237,9 @@ JNIEXPORT jintArray JNICALL
 Java_com_winlator_star_xconnector_XConnectorEpoll_pollEpollEvents(JNIEnv *env, jobject obj,
                                                              jint epollFd, jint maxEvents) {
     struct epoll_event events[maxEvents];
-    int numFds = epoll_wait(epollFd, events, maxEvents, -1); // Wait indefinitely
+    int numFds;
+    do numFds = epoll_wait(epollFd, events, maxEvents, -1); // Wait indefinitely
+    while (numFds < 0 && errno == EINTR);
 
     if (numFds < 0) return NULL;
 

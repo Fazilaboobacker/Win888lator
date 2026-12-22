@@ -15,6 +15,8 @@ import java.io.IOException;
 
 public class SyncExtension implements Extension {
     public static final byte MAJOR_OPCODE = -104;
+    /** Longest wait in {@link #awaitFence}: longer than any frame the FPS limiter holds back. */
+    private static final long AWAIT_LIMIT_NS = 250_000_000L;
     private final SparseBooleanArray fences = new SparseBooleanArray();
 
     private static abstract class ClientOpcodes {
@@ -47,7 +49,10 @@ public class SyncExtension implements Extension {
 
     public void setTriggered(int id) {
         synchronized (fences) {
-            if (fences.indexOfKey(id) >= 0) fences.put(id, true);
+            if (fences.indexOfKey(id) >= 0) {
+                fences.put(id, true);
+                fences.notifyAll();
+            }
         }
     }
 
@@ -70,6 +75,7 @@ public class SyncExtension implements Extension {
             int id = inputStream.readInt();
             if (fences.indexOfKey(id) < 0) throw new BadFence(id);
             fences.put(id, true);
+            fences.notifyAll();
         }
     }
 
@@ -104,15 +110,30 @@ public class SyncExtension implements Extension {
                 length -= 4;
             }
 
-            boolean anyTriggered = false;
-            do {
+            // wait() lets go of the fences meanwhile, so the FPS limiter's thread can trigger the one waited for. (This
+            // used to spin with the fences locked: nothing could trigger them and the X server hung at full load.)
+            // All clients share this thread, so a fence that only a later request could trigger must not hold it.
+            final long deadline = System.nanoTime() + AWAIT_LIMIT_NS;
+            while (true) {
+                boolean anyTriggered = ids.length == 0;
                 for (int id : ids) {
                     if (fences.indexOfKey(id) < 0) throw new BadFence(id);
-                    anyTriggered = fences.get(id);
-                    if (anyTriggered) break;
+                    if (fences.get(id)) { anyTriggered = true; break; }
+                }
+                if (anyTriggered) return;
+                long left = deadline - System.nanoTime();
+                if (left <= 0) {
+                    android.util.Log.w("SyncExtension", "awaitFence: not triggered in time, going on without it");
+                    return;
+                }
+                try {
+                    fences.wait(left / 1_000_000L + 1);
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
                 }
             }
-            while (!anyTriggered);
         }
     }
 

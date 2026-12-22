@@ -436,11 +436,12 @@ Java_com_winlator_star_renderer_vulkan_VulkanRenderer_nativeSetWinFgTuning(
     if (r) r->setWinFgTuning((int)model, (int)perfPreset);
 }
 
-// Win888lator: WFG's stop / start rates and half-size generated frames. Static: kept by the WFG
+// Win888lator: WFG's stop / start rates, half-size generated frames and even frames. Static: kept by the WFG
 // library itself, so it holds across renderer and engine rebuilds.
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_star_renderer_vulkan_VulkanRenderer_nativeSetWfgUserOptions(
-        JNIEnv*, jclass, jint stopFps, jint startFps, jboolean halfSize) {
+        JNIEnv*, jclass, jint stopFps, jint startFps, jboolean halfSize, jboolean even) {
+    wfg::setEvenFrames(even == JNI_TRUE);
     wfg::setUserOptions((uint32_t)(stopFps > 0 ? stopFps : 0), (uint32_t)(startFps > 0 ? startFps : 0),
                         halfSize == JNI_TRUE);
 }

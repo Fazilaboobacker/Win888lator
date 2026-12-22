@@ -141,9 +141,10 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private native void nativeSetFrameGenEngine(long handle, int kind);
     private native void nativeSetWinFgTuning(long handle, int model, int perfPreset);
 
-    /** WFG: stop below / start above this many real frames per second, and half-size generated frames. Kept by the
-     *  library, so it holds across renderer rebuilds; safe from any thread. */
-    public static native void nativeSetWfgUserOptions(int stopFps, int startFps, boolean halfSize);
+    /** WFG: stop below / start above this many real frames per second, half-size generated frames, and a frame for every
+     *  refresh of the screen instead of a fixed multiple. Kept by the library, so it holds across renderer rebuilds; safe
+     *  from any thread. */
+    public static native void nativeSetWfgUserOptions(int stopFps, int startFps, boolean halfSize, boolean even);
 
     /** Native frame-gen engine kinds (mirror VulkanRendererContext). */
     public static final int FG_ENGINE_LSFG  = 0;

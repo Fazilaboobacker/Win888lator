@@ -23,10 +23,24 @@ data class Sd888Settings(
     val wfgStop: Int = WFG_STOP_DEFAULT,
     val wfgStart: Int = WFG_START_DEFAULT,
     val wfgSize: WfgSize = WfgSize.FULL,
+    /** WFG makes a frame for every refresh of the screen, at the moment it is shown (cpp/winlator/wfg/fg_timeline.h). */
+    val wfgEven: Boolean = false,
     /** Write the log even while core turns and the heat limit are off (a run to compare with). */
     val logAlways: Boolean = false,
 ) {
     val logging: Boolean get() = coreTurns || heat.enabled || logAlways
+
+    /** The rates WFG really gets. A held limit may go down to its lowest FPS, and WFG has to keep running there. */
+    val wfgStartInForce: Int get() = if (heat.enabled && heat.hold) minOf(wfgStart, heat.holdMin - 1) else wfgStart
+    val wfgStopInForce: Int get() = minOf(wfgStop, wfgStartInForce - WFG_GAP)
+
+    /** What the logs so far say works best on the Xperia 1 III. Times, temperatures and the log switch stay as they are. */
+    fun recommended(): Sd888Settings = copy(
+        coreTurns = true,
+        heat = heat.copy(enabled = true, hold = true, holdAt = HeatLimit.HOLD_AT_DEFAULT, holdMin = 16, holdMax = 30),
+        wfgEven = true,
+        wfgSize = WfgSize.GAME,
+    )
 
     /** Values the rest of the code can rely on, whatever was stored or picked. */
     fun checked(): Sd888Settings {
@@ -37,6 +51,11 @@ data class Sd888Settings(
             primeOutAt = primeOutAt.coerceIn(TEMP_MIN, TEMP_MAX),
             wfgStop = stop,
             wfgStart = wfgStart.coerceIn(stop + WFG_GAP, WFG_START_MAX),
+            heat = heat.copy(
+                holdAt = heat.holdAt.coerceIn(HOLD_AT_MIN, HOLD_AT_MAX),
+                holdMin = heat.holdMin.coerceIn(10, 60),
+                holdMax = heat.holdMax.coerceIn(10, 120),
+            ),
         )
     }
 
@@ -52,6 +71,8 @@ data class Sd888Settings(
         const val TURN_MAX = 60
         const val TEMP_MIN = 40.0
         const val TEMP_MAX = 56.0
+        const val HOLD_AT_MIN = 45.0
+        const val HOLD_AT_MAX = 53.5
     }
 }
 
@@ -80,10 +101,15 @@ object Sd888Prefs {
                     warmFps = p.getInt("heatWarmFps", d.heat.warmFps),
                     hotFps = p.getInt("heatHotFps", d.heat.hotFps),
                     startAt = dbl("heatStartAt", d.heat.startAt),
+                    hold = p.getBoolean("heatHold", d.heat.hold),
+                    holdAt = dbl("heatHoldAt", d.heat.holdAt),
+                    holdMin = p.getInt("heatHoldMin", d.heat.holdMin),
+                    holdMax = p.getInt("heatHoldMax", d.heat.holdMax),
                 ),
                 wfgStop = p.getInt("wfgStop", d.wfgStop),
                 wfgStart = p.getInt("wfgStart", d.wfgStart),
                 wfgSize = runCatching { WfgSize.valueOf(p.getString("wfgSize", null) ?: "") }.getOrDefault(d.wfgSize),
+                wfgEven = p.getBoolean("wfgEven", d.wfgEven),
                 logAlways = p.getBoolean("logAlways", d.logAlways),
             ).checked()
             loaded = true
@@ -108,9 +134,14 @@ object Sd888Prefs {
             .putInt("heatWarmFps", s.heat.warmFps)
             .putInt("heatHotFps", s.heat.hotFps)
             .putString("heatStartAt", s.heat.startAt.toString())
+            .putBoolean("heatHold", s.heat.hold)
+            .putString("heatHoldAt", s.heat.holdAt.toString())
+            .putInt("heatHoldMin", s.heat.holdMin)
+            .putInt("heatHoldMax", s.heat.holdMax)
             .putInt("wfgStop", s.wfgStop)
             .putInt("wfgStart", s.wfgStart)
             .putString("wfgSize", s.wfgSize.name)
+            .putBoolean("wfgEven", s.wfgEven)
             .putBoolean("logAlways", s.logAlways)
             .apply()
         Sd888Session.onSettingsChanged(before, s)

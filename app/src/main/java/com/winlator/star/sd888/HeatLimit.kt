@@ -10,6 +10,8 @@ package com.winlator.star.sd888
  *
  * Stepping down is immediate. Stepping back up needs the board 1 °C below the step and [UP_HOLD_S] seconds since
  * the last change.
+ *
+ * With [Settings.hold] on, [HeatHold] picks the limit instead: whatever keeps the board at [Settings.holdAt].
  */
 object HeatLimit {
     const val UP_HOLD_S = 20.0
@@ -24,6 +26,11 @@ object HeatLimit {
     val WARM_OPTIONS = listOf(40, 35, 30, 25)
     val HOT_OPTIONS = listOf(30, 25, 24, 20)
 
+    /** Sony's cut of CPU6 comes at 52.8 °C or more; a little under it leaves room for a sudden heavy scene. */
+    const val HOLD_AT_DEFAULT = 52.3
+    val HOLD_MIN_OPTIONS = listOf(14, 16, 18, 20, 24)
+    val HOLD_MAX_OPTIONS = listOf(24, 30, 40, 60)
+
     data class Settings(
         val enabled: Boolean = false,
         /** 0 = no limit of its own. */
@@ -31,6 +38,11 @@ object HeatLimit {
         val warmFps: Int = 30,
         val hotFps: Int = 25,
         val startAt: Double = 50.5,
+        /** Hold one board temperature instead of the three steps ([HeatHold]). */
+        val hold: Boolean = false,
+        val holdAt: Double = HOLD_AT_DEFAULT,
+        val holdMin: Int = 16,
+        val holdMax: Int = 30,
     ) {
         val hotAt: Double get() = startAt + 1.0
         val coolBelow: Double get() = startAt - 1.0
@@ -64,6 +76,8 @@ object HeatLimit {
             val next = when {
                 boardC >= s.hotAt -> Level.HOT
                 level == Level.COOL && boardC >= s.startAt -> Level.WARM
+                // Straight to Cool after a long pause: going through Warm took another 20 s of a limit for nothing.
+                level == Level.HOT && boardC <= s.coolBelow && held -> Level.COOL
                 level == Level.HOT && boardC <= s.startAt && held -> Level.WARM
                 level == Level.WARM && boardC <= s.coolBelow && held -> Level.COOL
                 else -> level

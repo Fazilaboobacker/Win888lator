@@ -40,6 +40,10 @@ void vkr_dis_configure(VkrDis* dis, uint32_t flow_min_side, uint32_t target_fps,
 // the width and height and stretches them; real frames stay full size.
 void vkr_dis_set_user_options(uint32_t stop_fps, uint32_t start_fps, bool half_size);
 
+// Win888lator: the next process() call's generated frames lie at first, first + step, ... between the previous
+// real frame (0) and the newest (1). step 0 puts them back at k / (generations + 1).
+void vkr_dis_set_times(VkrDis* dis, float first, float step);
+
 void vkr_dis_set_debug_flow(VkrDis* dis, bool debug_flow);
 
 bool vkr_dis_needs_rebuild(const VkrDis* dis, uint32_t width, uint32_t height,

@@ -65,11 +65,14 @@ object CoreTurns {
 
         /**
          * The fast core that rests now, or null. [off] = cores the phone itself has switched off: then nobody else
-         * rests, because the game needs every fast core that is left.
+         * rests, because the game needs every fast core that is left. The fastest one stays out while it is the one
+         * that is off, so the game does not jump back on it for the seconds between its return and the next look.
          */
         fun resting(t: Double, phase: Phase, cores: Cores, off: Set<Int>, turnSeconds: Int): Int? {
             if (phase != Phase.TURNS) turnStart = Double.NaN
-            if (!cores.canTurn || cores.fast.any { it in off }) return null
+            if (!cores.canTurn) return null
+            if (phase == Phase.PRIME_OUT && cores.prime in off) return cores.prime
+            if (cores.fast.any { it in off }) return null
             return when (phase) {
                 Phase.ALL -> null
                 Phase.PRIME_OUT -> cores.prime

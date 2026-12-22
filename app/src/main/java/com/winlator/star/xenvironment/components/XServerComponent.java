@@ -6,6 +6,7 @@ import com.winlator.star.xconnector.UnixSocketConfig;
 import com.winlator.star.xserver.XClientConnectionHandler;
 import com.winlator.star.xserver.XClientRequestHandler;
 import com.winlator.star.xserver.XServer;
+import com.winlator.star.xserver.extensions.PresentExtension;
 
 public class XServerComponent extends EnvironmentComponent {
     private XConnectorEpoll connector;
@@ -31,6 +32,8 @@ public class XServerComponent extends EnvironmentComponent {
         if (connector != null) {
             connector.stop();
             connector = null;
+            PresentExtension present = xServer.getExtension(PresentExtension.MAJOR_OPCODE);
+            if (present != null) present.close(); // ends the FPS limiter's thread with the session
         }
     }
 

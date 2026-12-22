@@ -23,6 +23,13 @@ internal data class LogRow(
     val heatLevel: String,
     val fpsLimit: Int,
     val watts: Float,
+    /** The middle fast cores: clock now and the highest the phone allows now. MHz, null = not readable. */
+    val fastMhz: Int?,
+    val fastMaxMhz: Int?,
+    val gpuMhz: Int?,
+    val batteryPercent: Int?,
+    val batteryC: Int?,
+    val charging: Boolean,
     val event: String,
 ) {
     fun csv(): String = listOf(
@@ -37,12 +44,18 @@ internal data class LogRow(
         heatLevel,
         fpsLimit.toString(),
         "%.2f".format(Locale.US, watts),
+        fastMhz?.toString() ?: "",
+        fastMaxMhz?.toString() ?: "",
+        gpuMhz?.toString() ?: "",
+        batteryPercent?.toString() ?: "",
+        batteryC?.toString() ?: "",
+        if (charging) "1" else "0",
         "\"" + event.replace('"', '\'').replace('\n', ' ') + "\"",
     ).joinToString(",")
 
     companion object {
         const val HEADER = "t_s,board_c,core_turns,resting_core,phone_switched_off,game_cores,real_fps,shown_fps," +
-            "heat_level,fps_limit,watts,event"
+            "heat_level,fps_limit,watts,fast_mhz,fast_max_mhz,gpu_mhz,battery_pct,battery_c,charging,event"
     }
 }
 

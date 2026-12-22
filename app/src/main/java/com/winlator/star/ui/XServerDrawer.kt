@@ -2142,7 +2142,7 @@ internal fun FrameGenSection(state: XServerDrawerState) {
         // nativeFgLocks = LSFG Native or Win-FG Native is generating right now.
         // (The sub-controls below only exist for a multiplier the user can pick, so none of them
         // render while the Wayland gate holds.)
-        if (nativeFgLocks && !waylandFgBlocked) {
+        if (nativeFgLocks && !waylandFgBlocked && !evenFramesOn(engine)) {
             FgFitAdvice(
                 cap = fpsCap, mult = fgMult,
                 screen = rememberFgScreen(displayTargetHz, supportedRates, liveRate),
@@ -3769,7 +3769,7 @@ internal fun HudContent(state: XServerDrawerState, embedded: Boolean = false) {
                 fontSize = 11.sp,
                 modifier = Modifier.padding(start = 4.dp, top = 2.dp)
             )
-            if (nativeFgLocks) {
+            if (nativeFgLocks && !evenFramesOn(fgEngine)) {
                 // limitVal tracks the slider while dragging, so the advice updates live.
                 FgFitAdvice(
                     cap = limitVal, mult = fgMult,

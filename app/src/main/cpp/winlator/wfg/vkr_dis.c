@@ -187,6 +187,8 @@ struct VkrDis {
     VkrDisContentRect content;
     uint32_t built_min_side;
     bool built_half;         // generated frames are drawn at half size (vkr_dis_set_user_options)
+    float time_first;        // vkr_dis_set_times; time_step 0 = evenly spread between the pair
+    float time_step;
     VkFormat built_format;
     uint32_t levels;
     bool built;
@@ -1852,6 +1854,12 @@ void vkr_dis_configure(VkrDis* d, uint32_t flow_min_side, uint32_t target_fps, f
     d->refresh_rate = refresh_rate > 0.0f ? refresh_rate : 0.0f;
 }
 
+void vkr_dis_set_times(VkrDis* d, float first, float step) {
+    if (!d) return;
+    d->time_first = first;
+    d->time_step = step;
+}
+
 void vkr_dis_set_user_options(uint32_t stop_fps, uint32_t start_fps, bool half_size) {
     if (stop_fps < DIS_USER_FPS_FLOOR) stop_fps = DIS_USER_FPS_FLOOR;
     if (stop_fps > DIS_USER_FPS_CEIL) stop_fps = DIS_USER_FPS_CEIL;
@@ -2312,6 +2320,12 @@ static void dis_fill_pass(VkrDis* d, VkCommandBuffer cmd, uint32_t slot, int mod
 static void dis_splat_pass(VkrDis* d, VkCommandBuffer cmd, uint32_t slot, uint32_t generations,
                            int mode);
 
+// Where generated frame g lies between the pair: set by vkr_dis_set_times, else evenly spread.
+static float dis_time_of(const VkrDis* d, uint32_t g) {
+    return d->time_step > 0.0f ? d->time_first + d->time_step * (float)g
+                               : (float)(g + 1u) / (float)(d->last_generations + 1u);
+}
+
 void vkr_dis_process(VkrDis* d, VkCommandBuffer cmd, VkImage source, uint32_t width,
                      uint32_t height, uint32_t generations) {
     if (!d || !d->built || d->unavailable) return;
@@ -2575,7 +2589,8 @@ void vkr_dis_process(VkrDis* d, VkCommandBuffer cmd, VkImage source, uint32_t wi
 // writes the winners. The caller places the barriers.
 static void dis_splat_pass(VkrDis* d, VkCommandBuffer cmd, uint32_t slot, uint32_t generations,
                            int mode) {
-    const struct { int gens; int mode; } spc = {(int)generations, mode};
+    const struct { int gens; int mode; float t0; float dt; } spc = {
+        (int)generations, mode, dis_time_of(d, 0), dis_time_of(d, 1) - dis_time_of(d, 0)};
     const uint32_t fw = d->flow_out.extent.width;
     const uint32_t fh = d->flow_out.extent.height;
     vkd.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, d->pass_splat.pipeline);
@@ -2681,7 +2696,7 @@ void vkr_dis_generate_into(VkrDis* d, VkCommandBuffer cmd, uint32_t generation,
     if (!d || !d->built || d->unavailable) return;
     if (d->last_generations == 0) return;
 
-    const float t = (float)(generation + 1) / (float)(d->last_generations + 1);
+    const float t = dis_time_of(d, generation);
     dis_render_into(d, cmd, t, (int)generation, d->debug_flow ? 1 : 0, target_image, width, height,
                     base_image);
 }

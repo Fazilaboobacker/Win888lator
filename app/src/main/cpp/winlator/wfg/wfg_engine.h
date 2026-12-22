@@ -18,6 +18,11 @@ constexpr uint32_t kMinSideBalance = 252;
 // Win888lator: the user's stop / start rates and half-size generated frames, for this library's WFG.
 void setUserOptions(uint32_t stopFps, uint32_t startFps, bool halfSize);
 
+// Win888lator: "Even frames" (fg_timeline.h): a frame for every refresh instead of a fixed multiple of the
+// game's rate. Any thread, live; the X11 renderer reads it for each frame.
+void setEvenFrames(bool on);
+bool evenFrames();
+
 class Engine {
 public:
     Engine() = default;
@@ -35,6 +40,8 @@ public:
 
     bool prepare(uint32_t width, uint32_t height, VkFormat format);
     uint32_t plan(uint32_t capacity, uint64_t sourceFrames);
+    // Win888lator: times of the next process() call's frames (vkr_dis_set_times); step 0 = evenly spread.
+    void setTimes(float first, float step);
 
     // `source` and the targets are in GENERAL, as for the other engines.
     void process(VkCommandBuffer cmd, VkImage source, uint32_t width, uint32_t height,

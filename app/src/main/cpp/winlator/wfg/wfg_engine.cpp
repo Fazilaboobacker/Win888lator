@@ -1,6 +1,7 @@
 #include "wfg_engine.h"
 
 #include <android/log.h>
+#include <atomic>
 
 #include "../VulkanRendererContext.h"   // VkTable
 #include "vk_dispatch.h"
@@ -15,6 +16,10 @@ namespace wfg {
 void setUserOptions(uint32_t stopFps, uint32_t startFps, bool halfSize) {
     vkr_dis_set_user_options(stopFps, startFps, halfSize);
 }
+
+static std::atomic<bool> g_evenFrames{false};
+void setEvenFrames(bool on) { g_evenFrames.store(on, std::memory_order_relaxed); }
+bool evenFrames() { return g_evenFrames.load(std::memory_order_relaxed); }
 
 bool Engine::init(const VkTable& table, VkPhysicalDevice phys, VkDevice dev) {
 #define X(n) wfg_vkd.n = table.n;
@@ -56,6 +61,10 @@ bool Engine::prepare(uint32_t width, uint32_t height, VkFormat format) {
     }
     source_ = VK_NULL_HANDLE;
     return chainOk_;
+}
+
+void Engine::setTimes(float first, float step) {
+    if (dis_) vkr_dis_set_times(dis_, first, step);
 }
 
 uint32_t Engine::plan(uint32_t capacity, uint64_t sourceFrames) {

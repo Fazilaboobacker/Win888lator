@@ -41,6 +41,7 @@ add_library(winlator SHARED
         winlator/alsa_client.c
         winlator/vulkan.c
         winlator/perf_turbo.c
+        winlator/affinity.c
         winlator/mali_counters.cpp
 )
 

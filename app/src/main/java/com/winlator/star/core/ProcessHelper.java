@@ -24,6 +24,19 @@ public abstract class ProcessHelper {
     private static final byte SIGTERM = 15;
     private static final byte SIGKILL = 9;
 
+    /** Threads moved, or -errno. */
+    private static native int nativeSetAffinity(int pid, int mask);
+    private static volatile boolean affinityNative = loadAffinity();
+
+    private static boolean loadAffinity() {
+        try {
+            System.loadLibrary("winlator");
+            return true;
+        } catch (Throwable e) {
+            return false;   // the taskset program does it then
+        }
+    }
+
     public static void suspendProcess(int pid) {
         Process.sendSignal(pid, SIGSTOP);
         Log.d("ProcessHelper", "Process suspended with pid: " + pid);
@@ -121,13 +134,23 @@ public abstract class ProcessHelper {
     }
 
     /**
-     * Host-side affinity: pin ALL threads of a Linux process to {@code mask} via {@code taskset -a -p}
-     * (toybox wants BARE hex — device-proven). The guest runs under the app's own uid, so this is same-uid
-     * and needs no root. Crucially this reaches the native FEX/driver threads that the Windows-side
-     * SetProcessAffinityMask cannot touch under wow64/FEX. Returns true when taskset exits 0.
+     * Host-side affinity: pin ALL threads of a Linux process to {@code mask}, by sched_setaffinity on each thread
+     * (cpp/winlator/affinity.c). The guest runs under the app's own uid, so this is same-uid and needs no root. Crucially this reaches the native FEX/driver threads that the Windows-side
+     * SetProcessAffinityMask cannot touch under wow64/FEX. Returns true when at least one thread was moved.
+     * {@code taskset -a -p} (toybox wants BARE hex) is the fallback when the native call isn't there.
      */
     public static boolean setLinuxAffinity(int linuxPid, int mask) {
         if (linuxPid <= 0 || mask == 0) return false;
+        if (affinityNative) {
+            try {
+                int moved = nativeSetAffinity(linuxPid, mask & 0xff);
+                if (moved > 0) return true;
+                Log.w("ProcessHelper", "setLinuxAffinity pid=" + linuxPid + " errno=" + -moved);
+                return false;
+            } catch (UnsatisfiedLinkError e) {
+                affinityNative = false;
+            }
+        }
         try {
             java.lang.Process p = Runtime.getRuntime().exec(new String[]{
                     "/system/bin/taskset", "-a", "-p", Integer.toHexString(mask & 0xff), Integer.toString(linuxPid)});

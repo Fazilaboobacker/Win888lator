@@ -34,6 +34,8 @@ object Sd888Session {
         fun onHeatLimit()
         /** The WFG options changed. UI thread. */
         fun onWfgOptions(s: Sd888Settings)
+        /** Every [TICK_MS] while the game plays. */
+        fun onTick()
     }
 
     data class Status(
@@ -57,6 +59,8 @@ object Sd888Session {
     val status: StateFlow<Status> = _status
 
     private val wake = Object()
+    /** Guards who the worker is, and what it shares ([ifCurrent]). */
+    private val gate = Any()
     @Volatile private var worker: Thread? = null
     @Volatile private var host: Host? = null
     @Volatile private var heat = 0
@@ -72,8 +76,7 @@ object Sd888Session {
     fun holdsAffinity(): Boolean = moving
 
     @JvmStatic
-    @Synchronized
-    fun start(context: Context, h: Host) {
+    fun start(context: Context, h: Host) = synchronized(gate) {
         stop()
         val app = context.applicationContext
         Sd888Prefs.load(app)
@@ -85,8 +88,7 @@ object Sd888Session {
     }
 
     @JvmStatic
-    @Synchronized
-    fun stop() {
+    fun stop(): Unit = synchronized(gate) {
         host = null
         val w = worker ?: return
         worker = null
@@ -103,12 +105,20 @@ object Sd888Session {
     }
 
     internal fun onSettingsChanged(before: Sd888Settings, now: Sd888Settings) {
-        if (before.wfgStop != now.wfgStop || before.wfgStart != now.wfgStart || before.wfgSize != now.wfgSize)
-            host?.onWfgOptions(now)
+        if (before.wfgStopInForce != now.wfgStopInForce || before.wfgStartInForce != now.wfgStartInForce ||
+            before.wfgSize != now.wfgSize || before.wfgEven != now.wfgEven) host?.onWfgOptions(now)
         wakeUp()
     }
 
     private fun wakeUp() = synchronized(wake) { wake.notifyAll() }
+
+    /**
+     * Changes what the rest of the app sees, unless this worker is no longer the session's: one that is just ending
+     * would otherwise set the limit, or the hold on the cores, again after [stop] has cleared them for the next game.
+     */
+    private inline fun ifCurrent(change: () -> Unit): Boolean = synchronized(gate) {
+        (worker === Thread.currentThread()).also { if (it) change() }
+    }
 
     private fun detectCores(): CoreTurns.Cores {
         val ratings = CpuTopology.readCoreRatings()
@@ -122,6 +132,8 @@ object Sd888Session {
         val metrics = HudMetrics(app)
         val turns = Mover(cores)
         val heatGov = HeatLimit.Governor()
+        var holdGov = HeatHold()
+        val middle = cores.fast.lastOrNull()        // the fast cores but the fastest one share a clock
         var log: Sd888Log? = null
         var loggedSettings: Sd888Settings? = null
         var lastOff: Set<Int>? = null
@@ -149,23 +161,28 @@ object Sd888Session {
                     val testing = s.heat.enabled && testMs >= HeatLimit.TEST_DELAY_S * 1000 &&
                         testMs < (HeatLimit.TEST_DELAY_S + HeatLimit.TEST_LENGTH_S) * 1000
                     if (testMs >= (HeatLimit.TEST_DELAY_S + HeatLimit.TEST_LENGTH_S) * 1000) testAt = 0L
+                    val realFps = h.realFps()
+                    if (!s.heat.enabled || !s.heat.hold) holdGov = HeatHold()
+                    val steady = if (s.heat.enabled && s.heat.hold) holdGov.update(t, board,
+                        off.orEmpty().any { it in cores.fast && it != cores.prime }, if (testing) 0f else realFps, s.heat) else 0
                     val want = when {
                         !s.heat.enabled -> 0
                         testing -> HeatLimit.TEST_FPS
+                        s.heat.hold -> steady
                         else -> HeatLimit.fpsFor(s.heat, level)
                     }
                     if (want != heat) {
-                        heat = want
+                        if (!ifCurrent { heat = want }) break
                         events += if (want == 0) "heat limit off" else "heat limit $want" + if (testing) " (test)" else ""
                         h.onHeatLimit()
                     }
 
                     // Core turns.
                     turns.step(t, board, off.orEmpty(), s, h.allowedCores(), events)
-                    moving = turns.holding
-
-                    _status.value = Status(true, board, sensors.board?.first, turns.phase, turns.resting, off,
+                    val now = Status(true, board, sensors.board?.first, turns.phase, turns.resting, off,
                         turns.game?.exe, turns.problem(board), level, heat, testing || testMs in 0 until 10_000, log?.path.orEmpty())
+                    if (!ifCurrent { moving = turns.holding; _status.value = now }) break
+                    h.onTick()
 
                     if (s.logging) {
                         val file = log ?: Sd888Log(app).also {
@@ -181,11 +198,15 @@ object Sd888Session {
                             events += "settings: " + describe(s)
                             loggedSettings = s
                         }
+                        val power = metrics.getBattery(false)
+                        val battery = metrics.collectBattery()
                         file.line(LogRow(t, board, if (s.coreTurns) turns.phase.name else "OFF", turns.resting, off,
-                            turns.coresText(), h.realFps(), h.shownFps(),
-                            if (s.heat.enabled) level.name else "OFF", h.fpsLimit(),
-                            metrics.getBattery(false).watts, events.joinToString("; ")).csv())
-                        _status.value = _status.value.copy(logPath = file.path)
+                            turns.coresText(), realFps, h.shownFps(),
+                            if (!s.heat.enabled) "OFF" else if (s.heat.hold) "HOLD" else level.name, h.fpsLimit(),
+                            power.watts, middle?.let(sensors::clockMhz), middle?.let(sensors::clockLimitMhz),
+                            metrics.gpuClockMhz, battery.percent, battery.tempC, power.charging,
+                            events.joinToString("; ")).csv())
+                        ifCurrent { _status.value = now.copy(logPath = file.path) }
                     } else if (log != null) {
                         log?.close()
                         log = null
@@ -197,9 +218,8 @@ object Sd888Session {
         } catch (_: InterruptedException) {
         } catch (e: Throwable) {
             Log.w(TAG, "stopped", e)
-            if (moving) runCatching { turns.release(h.allowedCores()) }
-            moving = false
-            if (heat != 0) { heat = 0; runCatching { h.onHeatLimit() } }
+            if (turns.holding) runCatching { turns.release(h.allowedCores()) }
+            if (ifCurrent { moving = false; heat = 0 }) runCatching { h.onHeatLimit() }
         } finally {
             log?.close()
         }
@@ -207,8 +227,10 @@ object Sd888Session {
 
     internal fun describe(s: Sd888Settings): String =
         "core turns ${if (s.coreTurns) "on" else "off"} (${s.turnSeconds} s, from ${s.turnsAt} C, fastest core out from ${s.primeOutAt} C), " +
-            "heat limit ${if (s.heat.enabled) "on" else "off"} (from ${s.heat.startAt} C, ${s.heat.coolFps}/${s.heat.warmFps}/${s.heat.hotFps}), " +
-            "WFG stop ${s.wfgStop} start ${s.wfgStart} size ${s.wfgSize}"
+            "heat limit ${if (s.heat.enabled) "on" else "off"} " +
+            (if (s.heat.hold) "(hold ${s.heat.holdAt} C, ${s.heat.holdMin}-${s.heat.holdMax})"
+            else "(from ${s.heat.startAt} C, ${s.heat.coolFps}/${s.heat.warmFps}/${s.heat.hotFps})") +
+            ", WFG stop ${s.wfgStopInForce} start ${s.wfgStartInForce} size ${s.wfgSize} even ${if (s.wfgEven) "on" else "off"}"
 
     /** Applies the turns to the game's threads and keeps Wine's light services on the small cores. Worker thread only. */
     private class Mover(private val cores: CoreTurns.Cores) {
@@ -298,7 +320,8 @@ object Sd888Session {
         fun release(allowed: Int) {
             val full = CoreTurns.gameMask(cores, null, allowed)
             game?.let { ProcessHelper.setLinuxAffinity(it.pid, full) }
-            for (pid in parked.keys) ProcessHelper.setLinuxAffinity(pid, full)
+            // The services never had the game's cores to themselves: they go back to all of them.
+            for (pid in parked.keys) ProcessHelper.setLinuxAffinity(pid, (1 shl cores.count) - 1)
             parked.clear()
             mask = 0
             maskPid = -1

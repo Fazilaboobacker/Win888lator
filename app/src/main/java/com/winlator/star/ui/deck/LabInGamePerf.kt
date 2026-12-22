@@ -151,7 +151,7 @@ internal fun LabFrameGenPanel(state: XServerDrawerState) {
             }
 
             // Fit advice while LSFG Native / Win-FG Native generate (Classic FgFitAdvice under the multiplier).
-            if (nativeFgLocks && !waylandFgBlocked) {
+            if (nativeFgLocks && !waylandFgBlocked && !com.winlator.star.ui.evenFramesOn(engine)) {
                 LabPerfFgFitAdvice(
                     cap = fpsCap,
                     mult = fgMult,

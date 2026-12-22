@@ -111,7 +111,7 @@ VulkanRendererContext::VulkanRendererContext(ANativeWindow* win, int cW, int cH,
 }
 
 VulkanRendererContext::~VulkanRendererContext() {
-    isRunning = false; dirtyCV.notify_all();
+    isRunning = false; wakeRenderer();
     if (renderThread.joinable()) renderThread.join();
     std::lock_guard<std::mutex> lk(renderMutex);
     vk_.DeviceWaitIdle(device);
@@ -512,7 +512,7 @@ void VulkanRendererContext::createSwapchain() {
         // Enough depth for base + generated in flight, but capped: Android's
         // BufferQueue does not enjoy very deep swapchains, and the surface's
         // own maxImageCount is not always the real limit.
-        const uint32_t want = std::min<uint32_t>(caps.minImageCount + kMaxPresentsPerFrame, 8u);
+        const uint32_t want = std::min<uint32_t>(caps.minImageCount + (evenFramesActive() ? 5u : 4u), 8u);
         if (want > imgCount) imgCount = want;
     }
     if (caps.maxImageCount>0&&imgCount>caps.maxImageCount) imgCount=caps.maxImageCount;
@@ -1263,7 +1263,11 @@ void VulkanRendererContext::recordFrameGenProcess(VkCommandBuffer cb) {
     }
     // Take frame N as the chain's newest input and run everything that is
     // shared across generations (mipmaps -> alpha -> beta -> gamma -> delta).
-    if (kind == 2) wfgEngine_->process(cb, src.img, compositeW, compositeH, fgPlan_.generations);
+    // WFG gets each game frame once. A repeat would sit in its history as a frame without motion and drop what it
+    // knows of the last pair's.
+    if (kind == 2) {
+        if (!fgDuplicate_) wfgEngine_->process(cb, src.img, compositeW, compositeH, fgPlan_.generations);
+    }
     else if (useWinFg) winfgEngine_->process(cb, src.img, compositeW, compositeH, fgPlan_.generations);
     else          lsfgEngine_->process(cb, src.img, compositeW, compositeH, fgPlan_.generations);
 }
@@ -1552,6 +1556,40 @@ static uint64_t fgNowNs() {
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// Is there a new game frame since the last draw? Once per draw, before the plan.
+void VulkanRendererContext::noteContent() {
+    const uint64_t serial = fgContentSerial_.load(std::memory_order_relaxed);
+    const bool newContent = serial != fgSeenContent_;
+    fgSeenContent_ = serial;
+    // "No" needs proof that this session's game frames come through the content updates at all
+    // (a path that presents some other way must not lose its generation).
+    if (newContent) { fgContentIdle_ = 0; fgContentLive_ = true; }
+    else if (++fgContentIdle_ > 120) fgContentLive_ = false;
+    fgDuplicate_ = fgContentLive_ && !newContent;
+}
+
+bool VulkanRendererContext::evenFramesActive() const {
+    return fgEngineKind_.load(std::memory_order_relaxed) == 2 && wfg::evenFrames();
+}
+
+// Even frames: WFG's own plan has said whether to generate at all (its stop and start rates); how many frames and
+// for which moments follows from the screen (wfg/fg_timeline.h).
+void VulkanRendererContext::planEvenFrames(uint32_t capacity) {
+    const float hz = fgRefreshHz_.load(std::memory_order_relaxed);
+    if (fgPlan_.generations == 0 || hz <= 1.0f) {
+        fgTimeline_.reset();
+        fgPlan_.generations = 0;
+        return;
+    }
+    const uint64_t arrived = fgContentNs_.load(std::memory_order_relaxed);
+    fgtime::Plan p = fgTimeline_.next(arrived ? arrived : fgNowNs(), fgQueueEndNs_, 1.0e9 / (double)hz,
+                                      kMaxPresentsPerFrame);
+    if (p.generated() > capacity) p.lastIsReal = true;
+    fgPlan_.generations = std::min(p.generated(), capacity);
+    fgPlan_.showReal = p.lastIsReal;
+    wfgEngine_->setTimes(p.t[0], p.generated() > 1 ? p.t[1] - p.t[0] : 0.5f);
+}
+
 // Keep the present queue short while frame generation runs (see the members' comment).
 // Two rules, both only ever REMOVE generated frames from this draw's plan:
 //  - a draw without a new game frame generates nothing: there is no new motion to show;
@@ -1560,19 +1598,14 @@ static uint64_t fgNowNs() {
 // fgRefreshHz_ is the panel's top rate, so on a panel running slower the model drains too
 // fast and trims less than it could - never more.
 void VulkanRendererContext::guardPresentQueue() {
-    const uint64_t serial = fgContentSerial_.load(std::memory_order_relaxed);
-    const bool newContent = serial != fgSeenContent_;
-    fgSeenContent_ = serial;
-    // The first rule needs proof that this session's game frames come through the content
-    // updates at all (a path that presents some other way must not lose its generation).
-    if (newContent) { fgContentIdle_ = 0; fgContentLive_ = true; }
-    else if (++fgContentIdle_ > 120) fgContentLive_ = false;
     if (fgPlan_.generations == 0) return;
-    if (fgContentLive_ && !newContent) {
+    if (fgDuplicate_) {
         fgPlan_.generations = 0;
+        fgPlan_.showReal = true;
         fgSameSource_++;
         return;
     }
+    if (evenFramesActive()) return;      // the timeline keeps the queue short itself
     const float hz = fgRefreshHz_.load(std::memory_order_relaxed);
     if (hz <= 1.0f) return;
     const uint64_t period = (uint64_t)(1.0e9f / hz);
@@ -1597,7 +1630,7 @@ void VulkanRendererContext::trackPresentedRate(uint32_t presents) {
         fgSourceAccum_     = 0;
     }
     fgPresentAccum_ += presents;
-    fgSourceAccum_  += 1;
+    fgSourceAccum_  += fgDuplicate_ ? 0 : 1;
 
     const float elapsed = std::chrono::duration<float>(now - fgRateWindowStart_).count();
     if (elapsed < 0.5f) return;                    // half-second window
@@ -1636,7 +1669,7 @@ void VulkanRendererContext::setFrameGenArmed(bool armed, int multiplier) {
     // The swapchain's usage flags and image count both depend on this, so it
     // has to be rebuilt. The existing resize path already does that safely.
     fbResized.store(true);
-    dirtyCV.notify_one();
+    wakeRenderer();
 }
 
 bool VulkanRendererContext::compositeActive() const {
@@ -2745,10 +2778,15 @@ void VulkanRendererContext::renderLoop() {
     while (isRunning) {
         { std::unique_lock<std::mutex> lk(dirtyMutex);
           dirtyCV.wait(lk,[this]{
-              return !isRunning||(!surfaceDetached.load()&&(needsRender.load()||fbResized.load()))||cursorMoved.load(); }); }
+              return !isRunning||(!surfaceDetached.load()&&(needsRender.load()||fbResized.load()||cursorMoved.load())); }); }
         if (!isRunning) break;
 
-        if (swapchain == VK_NULL_HANDLE || cmdBufs.empty()) continue;
+        // Without a swapchain only a rebuild helps, and one that has just failed is not tried again at once. (This
+        // used to loop here at full load: after a failed rebuild, and while in the background once the cursor had moved.)
+        if (swapchain == VK_NULL_HANDLE || cmdBufs.empty()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            if (!fbResized.load() || surfaceDetached.load()) continue;
+        }
         try { renderFrame(); } catch(...) {}
     }
 }
@@ -2847,7 +2885,8 @@ ok=true;}catch(...){}
     // disarms, so a session that never turns frame gen on never allocates them.
     if (fgArmed_.load(std::memory_order_relaxed) && fgCapsOk() && !scanoutActive.load()) {
         const int mult = fgMultiplier_.load(std::memory_order_relaxed);
-        const uint32_t want = (uint32_t)std::min(std::max(mult, 2), 4) + 1u;
+        const uint32_t want = evenFramesActive() ? kMaxPresentsPerFrame
+                                                 : (uint32_t)std::min(std::max(mult, 2), 4) + 1u;
         // Experimental capture resolution: the ring (and so the whole chain)
         // can run below the panel and be blitted up on the way out.
         uint32_t ringW = 0, ringH = 0;
@@ -2867,6 +2906,10 @@ ok=true;}catch(...){}
     // --- Frame gen: decide how many frames to synthesise for this source
     // frame, BEFORE acquiring, since that sets how many images we need.
     fgPlan_ = FrameGenPlan{};
+    noteContent();
+    // Even frames: the newest frame drawn again out of turn would show ahead of the generated ones still queued.
+    if (fgDuplicate_ && evenFramesActive() && fgTimeline_.running() && !cursorVisible.load() &&
+        fgNowNs() - fgContentNs_.load(std::memory_order_relaxed) < 100000000ull) return;
     const uint32_t fgCapacity = (uint32_t)std::min<size_t>(
         kMaxPresentsPerFrame - 1,
         compositeTargets.empty() ? 0 : compositeTargets.size() - 1);
@@ -2881,11 +2924,14 @@ ok=true;}catch(...){}
                                                                        : wfg::kMinSideBalance,
                     0, hz > 1.0f ? hz : 60.0f);
             }
-            if (wfgEngine_->prepare(compositeW, compositeH, swapchainFmt)) {
-                const uint32_t cap = std::min<uint32_t>(
+            if (wfgEngine_->prepare(compositeW, compositeH, swapchainFmt) && !fgDuplicate_) {
+                // Only new game frames count: a redraw for the cursor or another window would read as a faster game.
+                const uint32_t cap = evenFramesActive() ? fgCapacity : std::min<uint32_t>(
                     fgCapacity,
                     (uint32_t)std::max(fgMultiplier_.load(std::memory_order_relaxed), 2) - 1u);
                 fgPlan_.generations = wfgEngine_->plan(cap, ++fgSourceFrames_);
+                if (evenFramesActive()) planEvenFrames(fgCapacity);
+                else { fgTimeline_.reset(); wfgEngine_->setTimes(0.0f, 0.0f); }
             }
         }
     } else if (fgEngineKind_.load(std::memory_order_relaxed) == 1) {
@@ -2948,7 +2994,7 @@ ok=true;}catch(...){}
         }
     }   // lsfg
     guardPresentQueue();
-    fgPlan_.presents = fgPlan_.generations + 1;
+    fgPlan_.presents = fgPlan_.generations + (fgPlan_.showReal ? 1 : 0);
 
     // ERL bug report #9: real timeout so VK_TIMEOUT is reachable; existing non-success guard below returns on it.
     const float fgGuardHz = fgRefreshHz_.load(std::memory_order_relaxed);
@@ -3188,12 +3234,12 @@ ok=true;}catch(...){}
 void VulkanRendererContext::onSurfaceResized(int w, int h) {
     std::lock_guard<std::mutex> lk(renderMutex);
     if (w==0||h==0) return;
-    surfaceWidth=w; surfaceHeight=h; scanout.setSurfaceSize(w, h); fbResized.store(true); dirtyCV.notify_one();
+    surfaceWidth=w; surfaceHeight=h; scanout.setSurfaceSize(w, h); fbResized.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::detachSurface() {
     surfaceDetached.store(true, std::memory_order_release);
-    dirtyCV.notify_all();
+    wakeRenderer();
 
     { std::unique_lock<std::shared_mutex> frameLock(frameMutex); }
 
@@ -3234,14 +3280,14 @@ bool VulkanRendererContext::reattachSurface(ANativeWindow* newWindow) {
         surfaceDetached.store(false, std::memory_order_release);
     }
     needsRender.store(true, std::memory_order_release);
-    dirtyCV.notify_all();
+    wakeRenderer();
     __android_log_print(ANDROID_LOG_DEBUG, "Winlator_Renderer", "reattachSurface: OK");
     return true;
 }
 
 void VulkanRendererContext::setTransform(float ox, float oy, float sx, float sy) {
     { std::lock_guard<std::mutex> lk(renderMutex); sceneOffsetX=ox;sceneOffsetY=oy;sceneScaleX=sx;sceneScaleY=sy; }
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setClipRegion(int x, int y, int w, int h) {
@@ -3251,16 +3297,16 @@ void VulkanRendererContext::setClipRegion(int x, int y, int w, int h) {
     clipRegionY.store(y, std::memory_order_relaxed);
     clipRegionW.store(w, std::memory_order_relaxed);
     clipRegionH.store(h, std::memory_order_relaxed);
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::updatePointerPosition(short x, short y) {
     pointerX.store(x); pointerY.store(y);
-    if (cursorVisible.load()) { cursorMoved.store(true); dirtyCV.notify_one(); }
+    if (cursorVisible.load()) { cursorMoved.store(true); wakeRenderer(); }
 }
 
 void VulkanRendererContext::setCursorVisible(bool v) {
-    cursorVisible.store(v); cursorMoved.store(true); dirtyCV.notify_one();
+    cursorVisible.store(v); cursorMoved.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::updateCursorImage(void* px, short w, short h, short hotX, short hotY) {
@@ -3269,10 +3315,11 @@ void VulkanRendererContext::updateCursorImage(void* px, short w, short h, short 
     ensureCursorTex(w,h);
     cursorPixels.resize((size_t)w*h); memcpy(cursorPixels.data(),px,(size_t)w*h*4);
     cursorHotX=hotX; cursorHotY=hotY;
-    isCursorImageDirty.store(true); needsRender.store(true); dirtyCV.notify_one();
+    isCursorImageDirty.store(true); needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::updateWindowContent(int64_t id, void* px, short w, short h, short stride, int, int) {
+    fgContentNs_.store(fgNowNs(), std::memory_order_relaxed);
     fgContentSerial_.fetch_add(1, std::memory_order_relaxed);
     if (!px||w<=0||h<=0) return;
 
@@ -3300,10 +3347,11 @@ void VulkanRendererContext::updateWindowContent(int64_t id, void* px, short w, s
         auto it=texMap.find(id);
         if (it!=texMap.end()) it->second.dirty=true;
     }
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::updateWindowContentAHB(int64_t id, AHardwareBuffer* ahb, short, short, int, int) {
+    fgContentNs_.store(fgNowNs(), std::memory_order_relaxed);
     fgContentSerial_.fetch_add(1, std::memory_order_relaxed);
     if (!ahb) return;
     std::lock_guard<std::mutex> lk(renderMutex);
@@ -3364,14 +3412,14 @@ void VulkanRendererContext::updateWindowContentAHB(int64_t id, AHardwareBuffer* 
         wt.needsTransition  = true;
         src.needsTransition = false;
     }
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setRenderList(const int64_t* ids, const int* xs, const int* ys, int count) {
     std::lock_guard<std::mutex> lk(renderMutex);
     renderList.resize(count);
     for (int i=0;i<count;i++) renderList[i]={ids[i],xs[i],ys[i]};
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::removeWindow(int64_t id) {
@@ -3404,7 +3452,7 @@ void VulkanRendererContext::removeWindow(int64_t id) {
 
     renderList.erase(std::remove_if(renderList.begin(),renderList.end(),
         [id](const RenderEntry& e){return e.id==id;}),renderList.end());
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::cleanupAllAHBCache() {
@@ -3468,7 +3516,7 @@ void VulkanRendererContext::setFilterMode(int mode) {
 
     for (auto& [ahb,wt]:ahbImportCache) updateDS(wt.ds, wt.view);
     if (cursorDS!=VK_NULL_HANDLE&&cursorView!=VK_NULL_HANDLE) updateDS(cursorDS, cursorView);
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setUpscaler(int mode) {
@@ -3481,14 +3529,14 @@ void VulkanRendererContext::setUpscaler(int mode) {
     // post-passes and sample the offscreen target through upscaleSampler instead.
     if      (mode==1) setFilterMode(0);   // linear
     else if (mode==2) setFilterMode(1);   // nearest
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setHqDownscale(bool enabled) {
     if (hqDownscale==enabled) { RLOG("setHqDownscale: already %d, skipping", (int)enabled); return; }
     RLOG("setHqDownscale: %d -> %d", (int)hqDownscale, (int)enabled);
     hqDownscale=enabled;
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setCas(bool enabled, int sharpness) {
@@ -3496,14 +3544,14 @@ void VulkanRendererContext::setCas(bool enabled, int sharpness) {
     if (casEnabled==enabled && casSharpness==sharpness) return;
     RLOG("setCas: %d/%d -> %d/%d", (int)casEnabled, casSharpness, (int)enabled, sharpness);
     casEnabled=enabled; casSharpness=sharpness;
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setHdr(bool enabled) {
     if (hdrEnabled==enabled) return;
     RLOG("setHdr: %d -> %d", (int)hdrEnabled, (int)enabled);
     hdrEnabled=enabled;
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setDeband(bool enabled, int strength) {
@@ -3511,35 +3559,35 @@ void VulkanRendererContext::setDeband(bool enabled, int strength) {
     if (debandEnabled==enabled && debandStrength==strength) return;
     RLOG("setDeband: %d/%d -> %d/%d", (int)debandEnabled, debandStrength, (int)enabled, strength);
     debandEnabled=enabled; debandStrength=strength;
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setFxaa(bool enabled) {
     if (fxaaEnabled==enabled) return;
     RLOG("setFxaa: %d -> %d", (int)fxaaEnabled, (int)enabled);
     fxaaEnabled=enabled;
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setToon(bool enabled) {
     if (toonEnabled==enabled) return;
     RLOG("setToon: %d -> %d", (int)toonEnabled, (int)enabled);
     toonEnabled=enabled;
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setCrt(bool enabled) {
     if (crtEnabled==enabled) return;
     RLOG("setCrt: %d -> %d", (int)crtEnabled, (int)enabled);
     crtEnabled=enabled;
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setNtsc(bool enabled) {
     if (ntscEnabled==enabled) return;
     RLOG("setNtsc: %d -> %d", (int)ntscEnabled, (int)enabled);
     ntscEnabled=enabled;
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 // Color grade: inputs are GL slider values (brightness/contrast -100..100, gamma
@@ -3557,7 +3605,7 @@ void VulkanRendererContext::setColorGrade(float brightness, float contrast, floa
         colorSaturation==s) return;
     RLOG("setColorGrade: en=%d b=%.3f c=%.3f g=%.3f s=%.3f", (int)enabled, b, c, g, s);
     colorEnabled=enabled; colorBrightness=b; colorContrast=c; colorGamma=g; colorSaturation=s;
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setUpscaleSharpness(int sharpness) {
@@ -3569,7 +3617,7 @@ void VulkanRendererContext::setUpscaleSharpness(int sharpness) {
     if (upscaleSharpness01==s01) return;
     RLOG("setUpscaleSharpness: slider=%d -> %.3f", sharpness, s01);
     upscaleSharpness01=s01;
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); wakeRenderer();
 }
 
 void VulkanRendererContext::setSwapRB(bool enabled) {
@@ -3588,7 +3636,7 @@ void VulkanRendererContext::setPresentMode(VkPresentModeKHR mode) {
         (int)mode, (int)supported, (int)target);
     if (requestedPresentMode==target) { RLOG("setPresentMode: already set, skipping"); return; }
     requestedPresentMode=target;
-    fbResized.store(true); dirtyCV.notify_one();
+    fbResized.store(true); wakeRenderer();
 }
 
 std::vector<int> VulkanRendererContext::getSupportedPresentModes() const {

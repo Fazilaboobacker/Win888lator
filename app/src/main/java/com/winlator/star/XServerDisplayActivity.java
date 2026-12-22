@@ -4629,11 +4629,65 @@ public class XServerDisplayActivity extends AppCompatActivity {
         @Override public void onWfgOptions(com.winlator.star.sd888.Sd888Settings s) {
             pushWfgUserOptions(s);
             if (waylandMode || !wfgNativeSession()) return;
-            com.winlator.star.renderer.vulkan.VulkanRenderer vkr = vulkanRendererOrNull();
-            if (vkr != null) vkr.setFrameGenTuning(XServerDrawerState.INSTANCE.getFrameGenFlowScale().getValue(),
-                currentDisplayRefreshHz(), wfgCaptureHeight(s));
+            pushWfgTuning();
+            // Even frames changes which display rate is asked for, and the limiter's fit to it.
+            if (nativeFgLocksHeld) reapplyFpsLimit();
+        }
+        @Override public void onTick() {
+            if (nativeFgLocksHeld && evenFrames()
+                    && android.os.SystemClock.elapsedRealtime() - wfgMeasuredAt > WFG_MEASURE_EVERY_MS) measureWfgRate(0);
         }
     };
+
+    /** WFG on X11 with "Even frames" on (sd888): a frame for every refresh, whatever the game's rate is. */
+    private boolean evenFrames() {
+        return !waylandMode && wfgNativeSession()
+            && com.winlator.star.sd888.Sd888Prefs.getSettings().getValue().getWfgEven();
+    }
+
+    // The rate WFG on X11 is told the screen runs at. It used to be the panel's top rate always: with a 60 Hz lock on a
+    // 120 Hz panel, 3x made 90 frames a second from 30 for a screen that shows 60, and the renderer stalled on them.
+    private static final long WFG_MEASURE_EVERY_MS = 60_000;
+    private float wfgAskedHz = 0f;
+    private volatile float wfgMeasuredHz = 0f;
+    private volatile long wfgMeasuredAt = 0;
+    private com.winlator.star.sd888.VsyncMeter wfgMeter;
+
+    private float wfgRefreshHz() {
+        if (wfgMeasuredHz > 0f) return wfgMeasuredHz;
+        return wfgAskedHz > 0f ? wfgAskedHz : currentDisplayRefreshHz();
+    }
+
+    private void pushWfgTuning() {
+        com.winlator.star.renderer.vulkan.VulkanRenderer vkr = vulkanRendererOrNull();
+        if (vkr != null) vkr.setFrameGenTuning(XServerDrawerState.INSTANCE.getFrameGenFlowScale().getValue(),
+            wfgRefreshHz(), wfgCaptureHeight(com.winlator.star.sd888.Sd888Prefs.load(this)));
+    }
+
+    /** Listen to the screen for a moment and give WFG the rate it really runs at. */
+    private void measureWfgRate(long delayMs) {
+        wfgMeasuredAt = android.os.SystemClock.elapsedRealtime();
+        if (wfgMeter == null) wfgMeter = new com.winlator.star.sd888.VsyncMeter(hz -> {
+            if (!exiting && nativeFgLocksHeld && wfgNativeSession() && Math.abs(hz - wfgMeasuredHz) > hz * 0.0001f) {
+                Log.i("XServerDisplayActivity", "wfg: the screen runs at " + hz + " Hz (asked for " + wfgAskedHz + ")");
+                wfgMeasuredHz = hz;
+                pushWfgTuning();
+            }
+            return kotlin.Unit.INSTANCE;
+        });
+        wfgMeter.measure(delayMs);
+    }
+
+    /** The display rate just asked for changed, or frame generation started. UI thread. */
+    private void updateWfgRefresh(int cap) {
+        if (waylandMode || !nativeFgLocksHeld || !wfgNativeSession()) return;
+        float asked = nativeFgDisplayRate(cap > 0 ? cap : 30, Math.max(2, XServerDrawerState.INSTANCE.getFrameGenMultiplier().getValue()));
+        if (asked <= 0f || Math.abs(asked - wfgAskedHz) < 0.01f) return;
+        wfgAskedHz = asked;
+        wfgMeasuredHz = 0f;
+        pushWfgTuning();
+        measureWfgRate(1500);   // the panel needs a moment to switch
+    }
 
     /** The renderer's frame-gen numbers while a native engine generates, else null. */
     private float[] sd888FrameGenStats() {
@@ -4652,8 +4706,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private void pushWfgUserOptions(com.winlator.star.sd888.Sd888Settings s) {
         final boolean half = s.getWfgSize() == com.winlator.star.sd888.WfgSize.HALF;
         try {
-            if (waylandMode) com.winlator.star.wayland.WaylandCompositor.nativeSetWfgUserOptions(s.getWfgStop(), s.getWfgStart(), half);
-            else com.winlator.star.renderer.vulkan.VulkanRenderer.nativeSetWfgUserOptions(s.getWfgStop(), s.getWfgStart(), half);
+            if (waylandMode) com.winlator.star.wayland.WaylandCompositor.nativeSetWfgUserOptions(s.getWfgStopInForce(), s.getWfgStartInForce(), half);
+            else com.winlator.star.renderer.vulkan.VulkanRenderer.nativeSetWfgUserOptions(s.getWfgStopInForce(), s.getWfgStartInForce(), half, s.getWfgEven());
         } catch (Throwable t) {
             Log.w("XServerDisplayActivity", "WFG options not applied", t);
         }
@@ -4685,10 +4739,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
             return;
         }
         Log.i("XServerDisplayActivity", "applyWfgNative: multiplier=" + multiplier
-            + " preset=" + WFG_PERF_PRESET + " refresh=" + currentDisplayRefreshHz());
+            + " preset=" + WFG_PERF_PRESET + " refresh=" + wfgRefreshHz() + " even=" + evenFrames());
         vkr.setFrameGenEngine(com.winlator.star.renderer.vulkan.VulkanRenderer.FG_ENGINE_WFG);
         vkr.setWinFgTuning(4, WFG_PERF_PRESET);
-        vkr.setFrameGenTuning(flowScale, currentDisplayRefreshHz(), wfgCaptureHeight(sd888));
+        vkr.setFrameGenTuning(flowScale, wfgRefreshHz(), wfgCaptureHeight(sd888));
         vkr.setFrameGenArmed(multiplier >= 2, multiplier);
         applyEffectivePresentMode();
         applyNativeFgLocks(multiplier >= 2);
@@ -4964,11 +5018,17 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     /** The rate the display will be asked to run at while native frame gen generates. */
+    /** Frames per second frame generation should put out for `cap` real ones. Even frames always fills the screen, so the
+     *  slowest rate that still looks smooth is best: 60, or 120 for a game too fast for WFG to add to at 60. */
+    private int wantedFgOutput(int cap, int mult) {
+        return evenFrames() ? (cap <= 41 ? 60 : 120) : cap * mult;
+    }
+
     private float nativeFgDisplayRate(int cap, int mult) {
         float[] rates = displayRatesPrecise();
         float top = rates.length > 0 ? rates[rates.length - 1] : pickHighestRefreshRate();
         if (container != null && autoRefreshActive()) {
-            float r = pickNativeFgRefresh(cap * mult);
+            float r = pickNativeFgRefresh(wantedFgOutput(cap, mult));
             return r > 0f ? r : top;
         }
         int manual = resolvedManualRefreshRate();
@@ -4991,6 +5051,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
      */
     private float pacedLimitWithSlack(int fps) {
         if (fps <= 0 || !(nativeFrameGenEngine() && frameGenMultipliesDisplay())) return fps;
+        if (evenFrames()) return fps;       // it fits any rate to the display by itself
         int mult = XServerDrawerState.INSTANCE.getFrameGenMultiplier().getValue();
         float display = nativeFgDisplayRate(fps, mult);
         if (display <= 0f || Math.abs(fps * mult - display) >= 0.5f) return fps;
@@ -6108,6 +6169,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         gameExitWatchHandler.removeCallbacks(gameExitWatchRunnable);
         affinityReapplyHandler.removeCallbacks(affinityReapplyRunnable);
         com.winlator.star.sd888.Sd888Session.stop();
+        if (wfgMeter != null) wfgMeter.stop();
         stopDxApiDetection();
         // Ubisoft launch report: the process sampler stops with the session (only runs with the report switched on).
         if (ubisoftDiagReportOn) com.winlator.star.store.UbisoftDiag.stopSampler();
@@ -18476,6 +18538,7 @@ return true;
         }
         // VRR / refresh-rate matching: vote the panel cadence to match the displayed FPS.
         applyVrr(vrrCap);
+        updateWfgRefresh(vrrCap);
     }
 
     // Surface.FRAME_RATE_COMPATIBILITY_DEFAULT (== 0). Referenced as a literal so the call site is not
@@ -18510,8 +18573,8 @@ return true;
         final boolean autoOn = autoRefreshActive();
         if (container != null && autoOn && nativeFgGenerating) {
             int mult = XServerDrawerState.INSTANCE.getFrameGenMultiplier().getValue();
-            vrrRate = cap > 0 ? pickNativeFgRefresh(cap * mult) : 0.0f;
-            Log.i("XServerDisplayActivity", "native-fg vrr: " + cap + " x " + mult + " = " + (cap * mult)
+            vrrRate = cap > 0 ? pickNativeFgRefresh(wantedFgOutput(cap, mult)) : 0.0f;
+            Log.i("XServerDisplayActivity", "native-fg vrr: " + cap + " x " + mult + " = " + (cap * mult) + (evenFrames() ? " (even frames)" : "")
                 + " -> display " + (vrrRate > 0f ? vrrRate + " Hz" : "top rate (nothing at or above)"));
         } else if (container != null && autoOn) {
             // Auto (match FPS): vote the panel cadence to follow the displayed FPS while capping.

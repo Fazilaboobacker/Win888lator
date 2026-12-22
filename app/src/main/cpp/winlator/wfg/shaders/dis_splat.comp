@@ -48,6 +48,8 @@ layout(set = 0, binding = 9, rgba16f) uniform image2D splatField;
 layout(push_constant) uniform PC {
     int gens;
     int mode;
+    float t0;      // Win888lator: the first generated frame's time, and the time from one to the next
+    float dt;
 } pc;
 
 // Splat only the vectors that land where the field moves differently, by more than this many
@@ -103,7 +105,7 @@ void main() {
     uint key = 0u;
 
     for (int g = 0; g < pc.gens; g++) {
-        float t = float(g + 1) / float(pc.gens + 1);
+        float t = pc.t0 + float(g) * pc.dt;
         vec2 target = vec2(p) + 0.5 + t * fpx;
 #if SPLAT_CONFLICT_ONLY
         // Only where the field at the landing point moves differently: inside a layer the

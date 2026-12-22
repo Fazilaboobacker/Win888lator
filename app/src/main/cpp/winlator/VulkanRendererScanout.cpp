@@ -36,13 +36,13 @@ void VulkanRendererContext::scanoutSetDst(int x, int y, int w, int h) {
 void VulkanRendererContext::scanoutSetCursorImage(void* pixels, short w, short h, short stride) {
     if (scanout.setCursorImage(pixels, w, h, stride)) {
         needsRender.store(true, std::memory_order_release);
-        dirtyCV.notify_one();
+        wakeRenderer();
     }
 }
 
 void VulkanRendererContext::scanoutSetCursorPos(short x, short y, short hotX, short hotY) {
     if (scanout.setCursorPos(x, y, hotX, hotY)) {
         cursorMoved.store(true, std::memory_order_relaxed);
-        dirtyCV.notify_one();
+        wakeRenderer();
     }
 }

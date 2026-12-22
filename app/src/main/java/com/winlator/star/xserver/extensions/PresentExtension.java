@@ -130,38 +130,22 @@ public class PresentExtension implements Extension, XResourceManager.OnResourceL
         this.frameRateLimit = Math.max(1, (int) Math.ceil(fps));
     }
 
+    // The game needs a moment to wake up and start on its next frame.
     private static final long FIRE_EARLY_NS = 700_000L; // 0.7 ms
-
-    private static class PendingIdle {
-        Window window; Pixmap pixmap; int serial; int idleFence; long targetNs;
-        PendingIdle(Window w, Pixmap p, int s, int f, long t) {
-            window = w; pixmap = p; serial = s; idleFence = f; targetNs = t;
-        }
-    }
-    private final java.util.concurrent.ConcurrentHashMap<Integer, PendingIdle> pendingIdles =
-        new java.util.concurrent.ConcurrentHashMap<>();
 
     private static class WindowTiming { long nextIdleNs = 0; }
     private final java.util.concurrent.ConcurrentHashMap<Integer, WindowTiming> windowTimings =
         new java.util.concurrent.ConcurrentHashMap<>();
-
-    private volatile android.view.Choreographer choreographer = null;
-    private volatile boolean choreographerChecked = false;
-    private volatile boolean choreographerPosted = false;
-    private final Object choreographerLock = new Object();
-
-    private Thread cpuPacerThread = null;
-    private final java.util.concurrent.PriorityBlockingQueue<PendingIdle> cpuQueue =
-        new java.util.concurrent.PriorityBlockingQueue<>(11,
-            java.util.Comparator.comparingLong(p -> p.targetNs));
+    private final FramePacer pacer = new FramePacer();
 
     public void close() {
-        if (cpuPacerThread != null) { cpuPacerThread.interrupt(); cpuPacerThread = null; }
+        pacer.close();
     }
 
-    // Send the idle now, or schedule it for the paced time when a limit is active.
-    private void emitIdleNotify(Window window, Pixmap pixmap, int serial, int idleFence,
-                                 int targetFps, com.winlator.star.renderer.vulkan.VulkanRenderer renderer) {
+    // Send the idle now, or schedule it for the paced time when a limit is active. (There used to be a second pacer on
+    // the Choreographer. It never ran: presents arrive on the X server's socket thread, which has no Looper. It also kept
+    // one pending idle per window, so a second present before the first was due would have lost a buffer.)
+    private void emitIdleNotify(Window window, Pixmap pixmap, int serial, int idleFence, int targetFps) {
         if (targetFps <= 0) { sendIdleNotify(window, pixmap, serial, idleFence); return; }
 
         final long interval = frameIntervalNs;
@@ -170,72 +154,7 @@ public class PresentExtension implements Extension, XResourceManager.OnResourceL
         WindowTiming wt = windowTimings.computeIfAbsent(window.id, k -> new WindowTiming());
         if (wt.nextIdleNs <= now - frameNs) wt.nextIdleNs = now + frameNs;
         else wt.nextIdleNs += frameNs;
-        long fireTime = wt.nextIdleNs - FIRE_EARLY_NS;
-
-        if (tryGetChoreographer(renderer) != null) {
-            pendingIdles.put(window.id, new PendingIdle(window, pixmap, serial, idleFence, fireTime));
-            postChoreographerCallback();
-        } else {
-            cpuQueue.offer(new PendingIdle(window, pixmap, serial, idleFence, fireTime));
-        }
-    }
-
-    private android.view.Choreographer tryGetChoreographer(com.winlator.star.renderer.vulkan.VulkanRenderer renderer) {
-        if (choreographerChecked) return choreographer;
-        synchronized (choreographerLock) {
-            if (choreographerChecked) return choreographer;
-            choreographerChecked = true;
-            try {
-                choreographer = android.view.Choreographer.getInstance();
-            } catch (Exception ignored) {
-                android.util.Log.w("PresentExtension", "Choreographer unavailable, using CPU pacer");
-            }
-            if (choreographer == null) startCpuPacer();
-            return choreographer;
-        }
-    }
-
-    private final android.view.Choreographer.FrameCallback vsyncCallback = frameTimeNs -> {
-        choreographerPosted = false;
-        boolean anyRemaining = false;
-        for (java.util.Iterator<java.util.Map.Entry<Integer, PendingIdle>> it =
-                pendingIdles.entrySet().iterator(); it.hasNext(); ) {
-            PendingIdle p = it.next().getValue();
-            if (frameTimeNs >= p.targetNs) {
-                it.remove();
-                sendIdleNotify(p.window, p.pixmap, p.serial, p.idleFence);
-            } else anyRemaining = true;
-        }
-        if (anyRemaining) postChoreographerCallback();
-    };
-
-    private void postChoreographerCallback() {
-        if (choreographer == null || choreographerPosted) return;
-        choreographerPosted = true;
-        choreographer.postFrameCallback(vsyncCallback);
-    }
-
-    private void startCpuPacer() {
-        if (cpuPacerThread != null) return;
-        cpuPacerThread = new Thread(() -> {
-            while (!Thread.interrupted()) {
-                PendingIdle p = cpuQueue.peek();
-                if (p == null) { java.util.concurrent.locks.LockSupport.parkNanos(500_000L); continue; }
-                long now = System.nanoTime();
-                if (now >= p.targetNs) {
-                    cpuQueue.poll();
-                    pendingIdles.remove(p.window.id, p);
-                    sendIdleNotify(p.window, p.pixmap, p.serial, p.idleFence);
-                } else {
-                    long diff = p.targetNs - now;
-                    if (diff > 2_000_000L) java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
-                    else Thread.yield();
-                }
-            }
-        }, "PresentPacer-CPU");
-        cpuPacerThread.setDaemon(true);
-        cpuPacerThread.setPriority(Thread.MAX_PRIORITY);
-        cpuPacerThread.start();
+        pacer.schedule(wt.nextIdleNs - FIRE_EARLY_NS, () -> sendIdleNotify(window, pixmap, serial, idleFence));
     }
 
     private void sendCompleteNotify(Window window, int serial, Kind kind, Mode mode, long ust, long msc) {
@@ -325,19 +244,19 @@ public class PresentExtension implements Extension, XResourceManager.OnResourceL
                     content.copyArea((short)0, (short)0, xOff, yOff, pixmap.drawable.width, pixmap.drawable.height, pixmap.drawable);
                     sendCompleteNotify(window, serial, Kind.PIXMAP, Mode.COPY, ust, msc);
                 }
-                emitIdleNotify(window, pixmap, serial, idleFence, targetFps, null);
+                emitIdleNotify(window, pixmap, serial, idleFence, targetFps);
             } else if (isNative && pixmap.drawable.isDirectScanout()) {
                 content.setTexture(pixmap.drawable.getTexture());
                 content.setDirectScanout(true);
                 sendCompleteNotify(window, serial, Kind.PIXMAP, Mode.FLIP, ust, msc);
                 if (window.attributes.isMapped()) vr.onUpdateWindowContent(window);
-                emitIdleNotify(window, pixmap, serial, idleFence, targetFps, vr);
+                emitIdleNotify(window, pixmap, serial, idleFence, targetFps);
             } else if (vr != null && window.attributes.isMapped()
                     && pixmap.drawable.getTexture() instanceof GPUImage
                     && ((GPUImage) pixmap.drawable.getTexture()).getHardwareBufferPtr() != 0) {
                 sendCompleteNotify(window, serial, Kind.PIXMAP, Mode.COPY, ust, msc);
                 vr.onUpdateWindowContentDirect(window, pixmap.drawable, xOff, yOff);
-                emitIdleNotify(window, pixmap, serial, idleFence, targetFps, vr);
+                emitIdleNotify(window, pixmap, serial, idleFence, targetFps);
             } else if (xr instanceof com.winlator.star.renderer.GLRenderer
                     && ((com.winlator.star.renderer.GLRenderer) xr).isNativeMode()
                     && pixmap.drawable.getTexture() instanceof GPUImage
@@ -350,11 +269,11 @@ public class PresentExtension implements Extension, XResourceManager.OnResourceL
                 content.setDirectScanout(true);
                 sendCompleteNotify(window, serial, Kind.PIXMAP, Mode.FLIP, ust, msc);
                 ((com.winlator.star.renderer.GLRenderer) xr).presentScanout(window, content);
-                emitIdleNotify(window, pixmap, serial, idleFence, targetFps, null);
+                emitIdleNotify(window, pixmap, serial, idleFence, targetFps);
             } else {
                 content.copyArea((short)0, (short)0, xOff, yOff, pixmap.drawable.width, pixmap.drawable.height, pixmap.drawable);
                 sendCompleteNotify(window, serial, Kind.PIXMAP, Mode.COPY, ust, msc);
-                emitIdleNotify(window, pixmap, serial, idleFence, targetFps, vr);
+                emitIdleNotify(window, pixmap, serial, idleFence, targetFps);
             }
         }
 
