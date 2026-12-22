@@ -4677,7 +4677,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     /** Listen to the screen for a moment and give WFG the rate it really runs at. */
-    private void measureWfgRate(long delayMs) {
+    private synchronized void measureWfgRate(long delayMs) {
         wfgMeasuredAt = android.os.SystemClock.elapsedRealtime();
         if (wfgMeter == null) wfgMeter = new com.winlator.star.sd888.VsyncMeter(hz -> {
             if (!exiting && nativeFgLocksHeld && wfgNativeSession() && Math.abs(hz - wfgMeasuredHz) > hz * 0.0001f) {
@@ -5032,6 +5032,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
     /** The rate the display will be asked to run at while native frame gen generates. */
     /** Frames per second frame generation should put out for `cap` real ones. Even frames always fills the screen, so the
      *  slowest rate that still looks smooth is best: 60, or 120 for a game too fast for WFG to add to at 60. */
+    /** Even frames picks the display rate itself unless the user locked one: at 120 Hz it would draw twice as many. */
+    private boolean evenPicksRate() {
+        return evenFrames() && resolvedManualRefreshRate() <= 0;
+    }
+
     private int wantedFgOutput(int cap, int mult) {
         return evenFrames() ? (cap <= 41 ? 60 : 120) : cap * mult;
     }
@@ -5039,7 +5044,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private float nativeFgDisplayRate(int cap, int mult) {
         float[] rates = displayRatesPrecise();
         float top = rates.length > 0 ? rates[rates.length - 1] : pickHighestRefreshRate();
-        if (container != null && autoRefreshActive()) {
+        if (container != null && (autoRefreshActive() || evenPicksRate())) {
             float r = pickNativeFgRefresh(wantedFgOutput(cap, mult));
             return r > 0f ? r : top;
         }
@@ -18588,7 +18593,7 @@ return true;
         final boolean nativeFgGenerating = nativeFrameGenEngine() && frameGenMultipliesDisplay();
         // Under native frame gen this is the session's Auto (on unless this game opted out),
         // otherwise the saved setting - see applyNativeFgLocks.
-        final boolean autoOn = autoRefreshActive();
+        final boolean autoOn = autoRefreshActive() || (nativeFgGenerating && evenPicksRate());
         if (container != null && autoOn && nativeFgGenerating) {
             int mult = XServerDrawerState.INSTANCE.getFrameGenMultiplier().getValue();
             vrrRate = cap > 0 ? pickNativeFgRefresh(wantedFgOutput(cap, mult)) : 0.0f;

@@ -163,8 +163,8 @@ object Sd888Session {
                     if (testMs >= (HeatLimit.TEST_DELAY_S + HeatLimit.TEST_LENGTH_S) * 1000) testAt = 0L
                     val realFps = h.realFps()
                     if (!s.heat.enabled || !s.heat.hold) holdGov = HeatHold()
-                    val steady = if (s.heat.enabled && s.heat.hold) holdGov.update(t, board,
-                        off.orEmpty().any { it in cores.fast && it != cores.prime }, if (testing) 0f else realFps, s.heat) else 0
+                    val steady = if (s.heat.enabled && s.heat.hold && !testing) holdGov.update(t, board,
+                        off.orEmpty().any { it in cores.fast && it != cores.prime }, realFps, s.heat) else 0
                     val want = when {
                         !s.heat.enabled -> 0
                         testing -> HeatLimit.TEST_FPS

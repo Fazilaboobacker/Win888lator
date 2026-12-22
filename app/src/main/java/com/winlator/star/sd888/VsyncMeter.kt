@@ -41,11 +41,10 @@ class VsyncMeter(private val onRate: (Float) -> Unit) {
         main.postDelayed(begin, delayMs)
     }
 
-    /** UI thread. */
+    /** Any thread. */
     fun stop() {
         main.removeCallbacks(begin)
-        Choreographer.getInstance().removeFrameCallback(frame)
-        count = -1
+        main.post { count = -1 }        // a callback still to come then does nothing
     }
 
     companion object {

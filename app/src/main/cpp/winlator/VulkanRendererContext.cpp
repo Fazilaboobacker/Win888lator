@@ -2911,7 +2911,7 @@ ok=true;}catch(...){}
     if (fgDuplicate_ && evenFramesActive() && fgTimeline_.running() && !cursorVisible.load() &&
         fgNowNs() - fgContentNs_.load(std::memory_order_relaxed) < 100000000ull) return;
     const uint32_t fgCapacity = (uint32_t)std::min<size_t>(
-        kMaxPresentsPerFrame - 1,
+        evenFramesActive() ? kMaxPresentsPerFrame - 1 : 3u,      // 4x is the most of the fixed multipliers
         compositeTargets.empty() ? 0 : compositeTargets.size() - 1);
     if (fgEngineKind_.load(std::memory_order_relaxed) == 2) {
         // WFG paces itself against the display rate; the 2x/3x/4x choice caps how many frames
