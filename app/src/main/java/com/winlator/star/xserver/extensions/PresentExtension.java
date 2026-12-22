@@ -136,10 +136,13 @@ public class PresentExtension implements Extension, XResourceManager.OnResourceL
     private static class WindowTiming { long nextIdleNs = 0; }
     private final java.util.concurrent.ConcurrentHashMap<Integer, WindowTiming> windowTimings =
         new java.util.concurrent.ConcurrentHashMap<>();
-    private final FramePacer pacer = new FramePacer();
+    private volatile FramePacer pacer = new FramePacer();
 
+    /** The session's X server stops. What is still held back goes out now, and a server started again gets a new timer. */
     public void close() {
-        pacer.close();
+        FramePacer old = pacer;
+        pacer = new FramePacer();
+        old.close();
     }
 
     // Send the idle now, or schedule it for the paced time when a limit is active. (There used to be a second pacer on

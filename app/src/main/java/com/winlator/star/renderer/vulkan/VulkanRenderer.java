@@ -552,9 +552,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
 
     public void onUpdateWindowContentDirect(Window window, Drawable pixmap, short xOff, short yOff) {
     if (hudFrameTick != null) hudFrameTick.accept(window.id);
-    if (!nativeMode && window.id == fpsWindowId) {
-        if (classicHudRef != null && classicHudRef.isAttachedToWindow()) classicHudRef.post(classicHudRef);
-    }
+    if (!nativeMode && window.id == fpsWindowId) postClassicHud();
     synchronized (lock) {
             if (nativeHandle == 0 || pixmap == null) return;
             int rx = window.getRootX() + xOff, ry = window.getRootY() + yOff;
@@ -627,10 +625,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                             // FLIP/scanout present bypasses onUpdateWindowContentDirect, so tick the
                             // active (horizontal) HUD here too or it freezes in Native Rendering mode.
                             if (hudFrameTick != null) hudFrameTick.accept(window.id);
-                            if (classicHudRef != null) {
-                                classicHudRef.post(classicHudRef);
-                            }
-                            if (classicHudRef != null && classicHudRef.isAttachedToWindow()) classicHudRef.post(classicHudRef);
+                            postClassicHud();
                         } else if (!scanoutNow) {
                             nativeUpdateWindowContentAHB(nativeHandle, did(drawable), ahbPtr,
                                 drawable.width, drawable.height, rx, ry);
@@ -1041,6 +1036,18 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     public int getNativeColorFormat() { return 0; }
 
     private FrameRating classicHudRef = null;
+    private long classicHudPostedAt = 0;
+
+    /** The classic HUD's numbers change twice a second. Redrawn for every frame it cost the UI thread a memory query,
+     *  new text and a layout each time. */
+    private void postClassicHud() {
+        FrameRating hud = classicHudRef;
+        if (hud == null || !hud.isAttachedToWindow()) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - classicHudPostedAt < 500) return;
+        classicHudPostedAt = now;
+        hud.post(hud);
+    }
     private int fpsWindowId = -1;
 
     public void setFpsWindowId(int id) { fpsWindowId = id; }

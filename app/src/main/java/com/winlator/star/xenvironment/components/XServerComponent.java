@@ -34,6 +34,7 @@ public class XServerComponent extends EnvironmentComponent {
             connector = null;
             PresentExtension present = xServer.getExtension(PresentExtension.MAJOR_OPCODE);
             if (present != null) present.close(); // ends the FPS limiter's thread with the session
+            xServer.cursorLocker.close();
         }
     }
 

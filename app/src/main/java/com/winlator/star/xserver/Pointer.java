@@ -35,10 +35,12 @@ public class Pointer {
 
     public void setX(int x) {
         this.x = (short)x;
+        if (xServer.cursorLocker != null) xServer.cursorLocker.pointerMoved();
     }
 
     public void setY(int y) {
         this.y = (short)y;
+        if (xServer.cursorLocker != null) xServer.cursorLocker.pointerMoved();
     }
 
     public short getX() {

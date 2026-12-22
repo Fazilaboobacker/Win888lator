@@ -1580,10 +1580,19 @@ public class XServerDisplayActivity extends AppCompatActivity {
             glZinkHealedWindowId = wid;
         }
         fpsCounter.tick();
-        if (frameRating != null) frameRating.update();
-        if (frameRatingHorizontal != null) frameRatingHorizontal.update();
-        if (perfHud != null) perfHud.update();
+        // The numbers on the sampler thread, as on Wayland: reading sensors and asking the battery service took
+        // milliseconds twice a second on this thread, the X server's own, with the game's frame waiting behind it.
+        if (frameRating == null && frameRatingHorizontal == null && perfHud == null) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - x11HudSampledAt < X11_HUD_SAMPLE_MS) return;
+        x11HudSampledAt = now;
+        android.os.Handler h = waylandHudSampler;
+        if (h != null && waylandHudSampleQueued.compareAndSet(false, true)) h.post(waylandHudSample);
     }
+
+    // A little more than the 500 ms the readouts themselves wait, so none of these runs comes too early for them.
+    private static final long X11_HUD_SAMPLE_MS = 520;
+    private long x11HudSampledAt = 0;
 
     /**
      * Build the in-game perf HUD for the resolved config's style, seeding orientation, the master toggle,
@@ -1670,6 +1679,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         stopDxApiDetection();
         dxApiThread = new Thread(() -> {
             String lastApi = null;
+            int stable = 0;     // polls in a row with the same answer
             while (!Thread.currentThread().isInterrupted()) {
                 // HUD off -> don't do the /proc/maps API scan or push a label; idle-sleep and re-check.
                 // Keeps the thread alive so the label resumes when "Show HUD" is turned back on, and
@@ -1726,6 +1736,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                         if (dx != null && dx.startsWith("D3D")) api = dx;
                     }
                 } else if (api == null) api = detectActiveDxApi(fallback);          // P4
+                stable = api != null && api.equals(lastApi) ? stable + 1 : 0;
                 if (api != null && !api.equals(lastApi)) {
                     lastApi = api;
                     // Classic FrameRating renderer line = "<host renderer> | <api>". Skip the prefix
@@ -1744,7 +1755,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
                         if (fusionHud != null) fusionHud.setEngineLabel(apiFinal);
                     });
                 }
-                try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+                // The same answer for a minute: a running game hardly ever changes its API, so look less often.
+                try { Thread.sleep(stable > 30 ? 10_000 : 2000); } catch (InterruptedException e) { return; }
             }
         }, "dx-api-detect");
         dxApiThread.start();
@@ -4642,7 +4654,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     /** WFG on X11 with "Even frames" on (sd888): a frame for every refresh, whatever the game's rate is. */
     private boolean evenFrames() {
         return !waylandMode && wfgNativeSession()
-            && com.winlator.star.sd888.Sd888Prefs.getSettings().getValue().getWfgEven();
+            && com.winlator.star.sd888.Sd888Prefs.load(this).getWfgEven();
     }
 
     // The rate WFG on X11 is told the screen runs at. It used to be the panel's top rate always: with a 60 Hz lock on a
@@ -13699,6 +13711,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 @Override public float fps() { return sessionFpsOn ? sessionFps.getCurrentFPS() : 0f; }
                 @Override public int refreshHz() { return XServerDrawerState.INSTANCE.getCurrentRefreshRate().getValue(); }
             }));
+
+        if (!waylandMode && waylandHudThread == null) {
+            waylandHudThread = new android.os.HandlerThread("hud-sampler");
+            waylandHudThread.start();
+            waylandHudSampler = new android.os.Handler(waylandHudThread.getLooper());
+        }
 
         // Snapdragon 888 options (docs/SD888.md): core turns, heat FPS limit and their log. All off by default.
         com.winlator.star.sd888.Sd888Session.start(this, sd888Host);
