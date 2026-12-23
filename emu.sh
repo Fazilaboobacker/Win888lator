@@ -50,24 +50,17 @@ adb shell "chown -R \$(stat -c %u:%g /data/data/$P/files) /data/data/$P/files/im
 go; sleep 25; shot lab-home; for k in Skip Finish; do tap "$k" && sleep 3; done
 echo "-- the app asks to be home:"; shot role-question 20
 adb shell cmd role add-role-holder android.app.role.HOME $P; adb shell input keyevent BACK; sleep 2
-other; adb shell input keyevent HOME; sleep 6; shot home-key 8
-other; adb shell input keyevent SLEEP; sleep 3; adb shell input keyevent WAKEUP; sleep 1; adb shell wm dismiss-keyguard; sleep 6; shot unlock 8
-adb shell am start -n $P/com.winlator.star.playnite.PlayniteThemesActivity >/dev/null; sleep 5; shot themes
-tap "Import from a link"; sleep 3; adb shell input text "github.com/davidkgriggs/PS5ish"; sleep 1; adb shell input keyevent ENTER; sleep 30; shot imported
-adb shell input keyevent BACK; sleep 6; shot theme-home
-adb shell input keyevent DPAD_RIGHT; sleep 1; adb shell input keyevent DPAD_RIGHT; sleep 2; shot theme-right2
-adb shell input keyevent DPAD_DOWN; sleep 2; shot theme-down 30
-adb shell input keyevent DPAD_UP; sleep 1; adb shell input keyevent DPAD_UP; sleep 2; shot theme-up2 30
-tap "Menu"; sleep 3; shot drawer 25; adb shell input keyevent BACK; sleep 2
-tap "Settings"; sleep 4; shot settings 15; adb shell input keyevent BACK; sleep 3; shot back-home 12
-adb shell settings put system user_rotation 0; sleep 5; shot theme-portrait; adb shell settings put system user_rotation 1; sleep 5
-adb shell am start -n $P/com.winlator.star.playnite.PlayniteThemesActivity >/dev/null; sleep 4; tap "Grid of covers"; sleep 1; adb shell input keyevent BACK; sleep 5; shot theme-grid
-tap "Home screen"; sleep 3; shot switch 30; tap "is the home screen"; sleep 7; shot switched-off 6
-adb shell cmd role get-role-holders android.app.role.HOME; other; adb shell input keyevent HOME; sleep 4; shot home-key-off 4
-go; sleep 7; shot reopened 12; tap "Home screen"; sleep 2; tap "is the home screen"; sleep 6; shot ask-again 20
-adb shell cmd role add-role-holder android.app.role.HOME $P; adb shell input keyevent BACK; sleep 3
-adb shell am start -n $P/com.winlator.star.XServerDisplayActivity --ei container_id 1 >/dev/null; sleep 12; shot game 6; adb shell input keyevent HOME; sleep 5; shot home-with-game 12
-adb shell am force-stop $P; go; sleep 15; shot after-kill 12
-adb logcat -d | grep -E "FATAL EXC|Process: com.win|HomeLauncher|PlayniteThemes|UiSounds|FAST_YIELD" -A6 | grep -v uiautomator | head -80
-adb reboot; adb wait-for-device; sleep 70; shot after-reboot 14
+adb shell am start -n $P/com.winlator.star.playnite.PlayniteThemesActivity >/dev/null; sleep 5
+tap "Import from a link"; sleep 3; adb shell input text "github.com/davidkgriggs/PS5ish"; sleep 1; adb shell input keyevent ENTER; sleep 30
+adb shell input keyevent BACK; sleep 3; adb shell am force-stop $P; adb shell wm size 1644x3840; adb shell wm size 3840x1644; adb shell wm density 640; go; sleep 15
+shot land-home
+adb shell input keyevent DPAD_RIGHT; sleep 2; shot first-key 40
+adb shell input keyevent DPAD_RIGHT; sleep 2; shot right 40; adb shell input keyevent DPAD_DOWN; sleep 2; shot down 40
+adb shell input keyevent DPAD_UP; sleep 1; adb shell input keyevent DPAD_UP; sleep 2; shot up 20
+tap "Menu"; sleep 3; shot drawer 14; adb shell input keyevent BACK; sleep 2
+tap "Library"; sleep 4; shot library 30; adb shell input keyevent BACK; sleep 3
+adb shell am start -n $P/com.winlator.star.playnite.PlayniteThemesActivity >/dev/null; sleep 4; tap "Grid of covers"; sleep 1; adb shell input keyevent BACK; sleep 5; shot land-grid 40
+adb shell am start -n $P/com.winlator.star.playnite.PlayniteThemesActivity >/dev/null; sleep 4; tap "own look"; sleep 1; adb shell input keyevent BACK; sleep 5; shot own-look 40
+adb shell am start -n $P/com.winlator.star.XServerDisplayActivity --ei container_id 1 >/dev/null; sleep 10; adb shell input keyevent HOME; sleep 5; tap "Back to the game"; sleep 4; shot game-again 6
+adb logcat -d | grep -E "FATAL EXC|ANR in com.win| E AndroidRuntime| W HomeLauncher| W PlayniteThemes" | head -40
 exit 0
