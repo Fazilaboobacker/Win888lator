@@ -13,7 +13,14 @@ P
 ); if [ -n "$c" ]; then adb shell input tap $c; echo "tapped $1 at $c"; return 0; fi; sleep 2; done; echo "NOT FOUND: $1"; return 1; }
 adb root; sleep 3; adb wait-for-device
 adb shell getprop ro.product.cpu.abilist
-APK=$(find apk -name "*.apk" | head -1); ls -la "$APK"; adb install -g "$APK" || exit 1
+APK=$(find apk -name "*.apk" | head -1); ls -la "$APK"
+if ! adb shell getprop ro.product.cpu.abilist | grep -q arm64; then
+  # No ARM translation here: the app's own screens without its native libraries.
+  cp "$APK" a.apk; zip -q -d a.apk 'lib/*' 'META-INF/*'; BT=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)
+  $BT/zipalign -f 4 a.apk b.apk; keytool -genkeypair -keystore k.jks -storepass testtest -keypass testtest -alias k -keyalg RSA -dname CN=t -validity 99 2>/dev/null
+  $BT/apksigner sign --ks k.jks --ks-pass pass:testtest b.apk; APK=b.apk
+fi
+adb install -g "$APK" || exit 1
 adb shell appops set $P MANAGE_EXTERNAL_STORAGE allow
 adb logcat -G 16M; adb logcat -c
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1

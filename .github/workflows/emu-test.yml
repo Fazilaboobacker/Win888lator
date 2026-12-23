@@ -9,6 +9,12 @@ jobs:
   emu:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 33, target: google_apis}
+          - {api: 34, target: google_apis}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -23,8 +29,8 @@ jobs:
           curl -sL -o ps5.pthm https://github.com/davidkgriggs/PS5ish/releases/download/v5.0.3/PS5ish_676e10ec-adfe-48d8-a1bd-4d5771b5a2ca_5_0_3.pthm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 33
-          target: google_apis
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_6
           ram-size: 6144M
@@ -34,5 +40,5 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shots
+          name: shots-${{ matrix.api }}
           path: shots
