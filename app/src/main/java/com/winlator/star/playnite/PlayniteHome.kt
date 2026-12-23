@@ -64,9 +64,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -222,7 +224,9 @@ internal fun PlayniteHome(
     var menuFor by remember { mutableStateOf<Shortcut?>(null) }
     val first = remember { FocusRequester() }
     val enter = deckActions.enterTick.intValue
-    LaunchedEffect(resumeTick, enter, games.isNotEmpty()) { delay(120); runCatching { first.requestFocus() } }
+    // Nothing can hold the focus while the screen is used by touch; the first press of a controller starts at the first game.
+    val keys = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    LaunchedEffect(resumeTick, enter, games.isNotEmpty(), keys) { delay(if (keys) 30 else 120); runCatching { first.requestFocus() } }
     val dev = rememberLabDevice()
     if (state.music) ThemeMusic(t.file(th.music), resumed)
 
