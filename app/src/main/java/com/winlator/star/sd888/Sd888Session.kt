@@ -18,6 +18,7 @@ object Sd888Session {
     private const val TAG = "Sd888"
     const val TICK_MS = 2000L
     private const val SCAN_S = 10.0
+    private const val THREADS_S = 30.0
 
     /** What the session needs from the game screen. Called on the worker thread unless noted. */
     interface Host {
@@ -135,6 +136,8 @@ object Sd888Session {
         var holdGov = HeatHold()
         val middle = cores.fast.lastOrNull()        // the fast cores but the fastest one share a clock
         var log: Sd888Log? = null
+        val threads = ThreadLoad()
+        var threadsAt = Double.NEGATIVE_INFINITY
         var loggedSettings: Sd888Settings? = null
         var lastOff: Set<Int>? = null
         val began = SystemClock.elapsedRealtime()
@@ -197,6 +200,10 @@ object Sd888Session {
                         if (s != loggedSettings) {
                             events += "settings: " + describe(s)
                             loggedSettings = s
+                        }
+                        if (t - threadsAt >= THREADS_S) {
+                            threadsAt = t
+                            (turns.game ?: WineProcesses.game(WineProcesses.list()))?.let { g -> threads.look(g.pid, t)?.let { events += it } }
                         }
                         val power = metrics.getBattery(false)
                         val battery = metrics.collectBattery()

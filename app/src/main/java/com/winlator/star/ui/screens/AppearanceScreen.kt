@@ -122,6 +122,8 @@ fun AppearanceScreen() {
                 ) { Text(label) }
             }
         }
+        Spacer(Modifier.height(10.dp))
+        androidx.compose.material3.OutlinedButton(onClick = { com.winlator.star.playnite.PlayniteThemesActivity.open(context) }) { Text("Playnite themes") }
         if (selectedStyle == 3) {
             Spacer(Modifier.height(10.dp))
             Text("Lab look", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)

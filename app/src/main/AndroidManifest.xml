@@ -80,6 +80,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
         </intent>
+        <!-- The phone's own launcher, to go back to it. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <application
@@ -111,6 +116,31 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+
+        <!-- The phone's home screen, if the user picks it (home/HomeLauncher.kt switches it on and off). A task of its own,
+             so the app's task with its games and stores is the same one the icon opens. -->
+        <activity
+            android:name="com.winlator.star.home.HomeActivity"
+            android:theme="@style/AppThemeFullscreen.Dark"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:stateNotNeeded="true"
+            android:resizeableActivity="true"
+            android:exported="true"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="com.winlator.star.playnite.PlayniteThemesActivity"
+            android:theme="@style/AppTheme.Dark"
+            android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation" />
 
         <!-- colorMode|touchscreen|uiMode on top of the usual set so MOVING BETWEEN DISPLAYS does not
              recreate the session. A game launched on a TV ("TV" tab) and then unplugged is handed back

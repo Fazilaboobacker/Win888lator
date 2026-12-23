@@ -275,7 +275,7 @@ private fun LabTopIcon(icon: ImageVector, label: String, badge: Int = 0, onClick
  * and clock. Landscape also shows the device's name.
  */
 @Composable
-internal fun LabTopLine(portrait: Boolean, onMenu: () -> Unit, onBack: (() -> Unit)?, modifier: Modifier = Modifier, onSearch: (() -> Unit)? = null) {
+internal fun LabTopLine(portrait: Boolean, onMenu: () -> Unit, onBack: (() -> Unit)?, modifier: Modifier = Modifier, onSearch: (() -> Unit)? = null, hidden: Boolean = false) {
     val dev = rememberLabDevice()
     val context = LocalContext.current
     // Community configs opens Lab's page (ShortcutActionDialogs hands it over, see LabActionHandoffs); it is asked for
@@ -291,7 +291,8 @@ internal fun LabTopLine(portrait: Boolean, onMenu: () -> Unit, onBack: (() -> Un
         onDispose { LabNav.frameGone() }
     }
     val steam = rememberSteamSignedIn()
-    Row(
+    // [hidden]: an imported theme's Home has a bar of its own; what this line hosts for the other pages stays.
+    if (!hidden) Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier.fillMaxWidth().height(48.dp).padding(horizontal = if (portrait) 12.dp else 18.dp),
@@ -317,6 +318,7 @@ internal fun LabTopLine(portrait: Boolean, onMenu: () -> Unit, onBack: (() -> Un
         // The device's name opens the device details (LabDeviceDetails.kt).
         if (!portrait) Box(Modifier.weight(1f)) { LabDeviceName() }
         LabTopIcon(Icons.Filled.Search, L("Search")) { onSearch?.invoke() ?: labOpenSearch() }
+        com.winlator.star.home.HomeSwitchButton(icon = 22.dp, off = SimpleMuted)
         if (!portrait) {
             LabTopIcon(Icons.Filled.Public, L("Community configs")) { actions.showCommunityBrowser = true }
             if (steam) LabTopIcon(Icons.Filled.People, L("Steam friends"), badge = rememberSteamUnread()) { labOpenFriends(context) }

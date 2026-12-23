@@ -486,6 +486,9 @@ private fun DeckShellContent(
         }
     }
     val homeBleed = xmbHome && currentRoute == DeckRoutes.HOME && !compact
+    // An imported Playnite theme draws Home itself, over the whole screen: no rail, top line or legend there.
+    val playnite by com.winlator.star.playnite.PlayniteThemes.state.collectAsState()
+    val themeHome = playnite.active.takeIf { simpleHome && currentRoute == DeckRoutes.HOME }
     // XMB mode: Home's floating tab bar on every tab, except the phone layout, too narrow for it (it keeps its bars).
     val floatTabs = xmbHome && !compact
 
@@ -646,9 +649,10 @@ private fun DeckShellContent(
                 // Simple style, every page but Home (which draws its own wallpaper): the drifting cover collage.
                 val simplePages = simpleHome && currentRoute != DeckRoutes.HOME
                 // Lab: its graph-paper wallpaper behind every page, Home included, edge to edge.
-                if (simpleHome) com.winlator.star.ui.simple.LabWallpaper(Modifier.matchParentSize())
+                if (themeHome != null) com.winlator.star.playnite.PlayniteBackdrop(themeHome, Modifier.matchParentSize())
+                else if (simpleHome) com.winlator.star.ui.simple.LabWallpaper(Modifier.matchParentSize())
                 // Lab: the selected game's art over it on Home, Library, the game page and Game details (Appearance › Game art background).
-                if (simpleHome) com.winlator.star.ui.simple.LabArtBackdrop(currentRoute, Modifier.matchParentSize())
+                if (simpleHome && themeHome == null) com.winlator.star.ui.simple.LabArtBackdrop(currentRoute, Modifier.matchParentSize())
                 // Landscape: a camera hole on a short edge is not left as an empty strip. The side rail's glass runs under it with its
                 // icons clear of it; on the other side the page background runs under it and only the page, not the legend, keeps clear.
                 val dir = LocalLayoutDirection.current
@@ -683,6 +687,7 @@ private fun DeckShellContent(
                             onBack = if (currentRoute != DeckRoutes.HOME) goBack else null,
                             // The same search as Y: the page's own where it has one, else the search overlay.
                             onSearch = { (deckActions.search.value ?: openSearch)() },
+                            hidden = themeHome != null,
                         )
                     }
                     if (floatTabs && !full && !homeBleed) {
@@ -705,7 +710,7 @@ private fun DeckShellContent(
                     // page, so every hosted page (Deck-native and classic) registers with it through deckFocusRing. Off: a plain Box.
                     XmbHighlightHost(enabled = xmbHome, modifier = Modifier.weight(1f).fillMaxWidth()) {
                     Row(modifier = Modifier.fillMaxSize().padding(horizontal = frame)) {
-                        if (simpleHome && rails) {
+                        if (simpleHome && rails && themeHome == null) {
                             com.winlator.star.ui.simple.LabRail(current = com.winlator.star.ui.simple.labSectionOf(currentRoute), onSection = labGo)
                         }
                         if (rails && !full) {
@@ -806,7 +811,16 @@ private fun DeckShellContent(
                                         instantPages = xmbHome || simpleHome,
                                         extraRoutes = {
                                             composable(DeckRoutes.HOME) {
-                                                if (simpleHome) {
+                                                val theme = playnite.active
+                                                if (simpleHome && theme != null) {
+                                                    com.winlator.star.playnite.PlayniteHome(
+                                                        t = theme,
+                                                        onNavigate = { route -> nav.open(route) },
+                                                        onOpenContainer = { id -> nav.open(DeckSettingsRoutes.containerEditorFor(id) ?: "container_detail?id=$id") },
+                                                        onDrawer = { labDrawer = true },
+                                                        onSearch = { (deckActions.search.value ?: openSearch)() },
+                                                    )
+                                                } else if (simpleHome) {
                                                     com.winlator.star.ui.simple.LabHome(
                                                         onNavigate = { route -> nav.open(route) },
                                                         onOpenContainer = { id -> nav.open(DeckSettingsRoutes.containerEditorFor(id) ?: "container_detail?id=$id") },
@@ -861,7 +875,7 @@ private fun DeckShellContent(
                                 // Add games, My account and the game actions the settings pages hand over: dialogs over whatever page is up.
                                 DeckGameActionsHost()
                                 // Lab, portrait: the drawer (its own window, so the controller stays in it).
-                                if (simpleHome && !rails && labDrawer) {
+                                if (simpleHome && (!rails || themeHome != null) && labDrawer) {
                                     com.winlator.star.ui.simple.LabDrawer(
                                         current = com.winlator.star.ui.simple.labSectionOf(currentRoute),
                                         onSection = labGo,
@@ -895,7 +909,7 @@ private fun DeckShellContent(
                             com.winlator.star.ui.UnpackProgressPill()
 
                             // XMB mode: no legend on any tab, only the floating Back / Search hints below.
-                            if (simpleHome && rails) {
+                            if (simpleHome && rails && themeHome == null) {
                                 com.winlator.star.ui.simple.SimplePageLegend(
                                     subTabLabel = if (deckActions.subTab.value != null) deckActions.subTabLabel.value else null,
                                     optionsLabel = if (deckActions.options.value != null) deckActions.optionsLabel.value else null,
@@ -1184,6 +1198,7 @@ private fun DeckTopBar(
             DeckBumperButton("R1") { onCycle(1) }
         }
         DeckSearchButton(onSearch)
+        com.winlator.star.home.HomeSwitchButton()
         DeckStatus(avatarUrl = avatarUrl, showBattery = true, onAccount = onAccount)
     }
 }
@@ -1218,6 +1233,7 @@ private fun DeckCompactTopBar(tab: DeckTab, avatarUrl: String?, onAccount: () ->
         )
         DeckSearchButton(onSearch, dpad)
         DeckRotateButton()
+        com.winlator.star.home.HomeSwitchButton(dpad = dpad)
         DeckStatus(avatarUrl = avatarUrl, showBattery = showBattery, onAccount = onAccount, dpad = dpad)
     }
 }
@@ -1440,6 +1456,7 @@ private fun DeckFloatingBar(
         FloatingBumper("R1") { onCycle(1) }
         Spacer(Modifier.weight(1f))
         DeckRotateButton(tint = Color(0xFFAAAAAA), size = ss.dp(34f * k), iconSize = ss.dp(18f * k))
+        com.winlator.star.home.HomeSwitchButton(size = ss.dp(34f * k), icon = ss.dp(18f * k), off = Color(0xFFAAAAAA), dpad = false)
         Box(modifier = Modifier.alpha(0.75f)) { com.winlator.star.store.SteamConnectionPill(compact = true) }
         Text(clock, color = Color(0xFFDDDDDD), fontSize = ss.sp(15f * k), fontWeight = FontWeight.Light, maxLines = 1)
         if (battery >= 0) {
@@ -1606,6 +1623,7 @@ private fun DeckSideRail(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize().padding(vertical = 8.dp),
         ) {
+            com.winlator.star.home.HomeSwitchButton()
             // What the tab list has left after the foot below; on a short screen the tabs are sized from it.
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val tabHeight = if (short) ((maxHeight - 12.dp) / DeckTab.entries.size).coerceIn(40.dp, 46.dp) else Dp.Unspecified

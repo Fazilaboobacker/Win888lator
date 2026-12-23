@@ -12770,6 +12770,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
         envVars.put("WINEDEBUG", wineDebugValue);
 
+        // A thread that waits in a loop naps between two looks instead of keeping its core at full load. On the
+        // phone's 5.4 kernel giving up the turn alone barely helps the other threads (docs/SD888.md). A value set on
+        // the container or the game still wins: those are merged further down.
+        envVars.put("WINE_FAST_YIELD", "1");
+
         // ── Wine debug file log (OPT-IN) ───────────────────────────────────────
         // Writes all Wine stdout/stderr to a readable file, in the user-chosen log folder
         // (Settings › Log Manager, issue #70). Defaults to

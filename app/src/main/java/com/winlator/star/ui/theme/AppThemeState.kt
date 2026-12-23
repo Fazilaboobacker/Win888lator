@@ -81,13 +81,27 @@ object AppThemeState {
     val simpleLook: Boolean get() = _simpleLook.value
     private fun syncSimpleLook() { _simpleLook.value = _uiStyle.value == UI_STYLE_DECK && _simpleHome.value }
 
+    /** The colours of the imported Playnite theme in use (playnite/PlayniteThemes.kt): they take the preset's place. Null = none. */
+    private val _imported = MutableStateFlow<ThemePreset?>(null)
+    private val _importedLight = androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+    internal fun setImported(preset: ThemePreset?, light: Boolean?) {
+        _imported.value = preset
+        _importedLight.value = light
+    }
+    /** Another preset or accent was picked: the imported theme lets go. */
+    private fun dropImported() {
+        if (_imported.value != null) appContext?.let { com.winlator.star.playnite.PlayniteThemes.release(it) }
+    }
+    private var appContext: Context? = null
+
     /**
      * Lab's look: false = dark, true = light. Snapshot state (read by the Lab colours, which are getters). The accent
      * stays the theme preset's or the custom accent either way.
      */
     private val _labLight = androidx.compose.runtime.mutableStateOf(false)
-    val labLight: Boolean get() = _labLight.value
+    val labLight: Boolean get() = _importedLight.value ?: _labLight.value
     fun setLabLight(on: Boolean) {
+        if (_importedLight.value != null) _importedLight.value = on
         _labLight.value = on
         themePrefs.edit().putBoolean("lab_light", on).apply()
     }
@@ -102,7 +116,8 @@ object AppThemeState {
     private val _customBaseIndex = MutableStateFlow(DEFAULT_PRESET_INDEX)
 
     val colorScheme: kotlinx.coroutines.flow.Flow<ColorScheme> =
-        combine(_presetIndex, _customAccent, _isDarkMode) { index, accent, dark ->
+        combine(_presetIndex, _customAccent, _isDarkMode, _imported) { index, accent, dark, imported ->
+            if (imported != null) return@combine imported.toColorScheme()
             val preset = if (index == CUSTOM_PRESET_INDEX)
                 themePresets.getOrElse(_customBaseIndex.value) { themePresets.first() }
             else
@@ -116,12 +131,14 @@ object AppThemeState {
      *  accentDim (AMOLED = exact #002277 so the default is unchanged); for a custom accent
      *  it's derived from the live accent so dim fills/borders follow the picker too. */
     val accentDim: kotlinx.coroutines.flow.Flow<Color> =
-        combine(_presetIndex, _customAccent) { index, accent ->
+        combine(_presetIndex, _customAccent, _imported) { index, accent, imported ->
+            if (imported != null) return@combine imported.accentDim
             if (index == CUSTOM_PRESET_INDEX) lerp(accent, Color(0xFF000000), 0.55f)
             else themePresets.getOrElse(index) { themePresets.first() }.accentDim
         }
 
     fun currentAccentDimSnapshot(): Color {
+        _imported.value?.let { return it.accentDim }
         val index = _presetIndex.value
         return if (index == CUSTOM_PRESET_INDEX) lerp(_customAccent.value, Color(0xFF000000), 0.55f)
                else themePresets.getOrElse(index) { themePresets.first() }.accentDim
@@ -129,6 +146,7 @@ object AppThemeState {
 
     fun init(context: Context) {
         themePrefs = context.getSharedPreferences("winlator_theme", Context.MODE_PRIVATE)
+        appContext = context.applicationContext
 
         // One-time migration: before 2026-06-30 there were 8 presets and "Custom" was index 7.
         // New named presets are inserted before Custom, pushing it to the new last index, so any
@@ -189,6 +207,7 @@ object AppThemeState {
         _simpleLayout.value = SIMPLE_LAYOUT_SHELF
         _labLight.value = themePrefs.getBoolean("lab_light", false)
         com.winlator.star.ui.simple.LabArt.init(context)
+        com.winlator.star.playnite.PlayniteThemes.init(context)
         syncSimpleLook()
     }
 
@@ -274,11 +293,13 @@ object AppThemeState {
     }
 
     fun setPreset(index: Int) {
+        dropImported()
         _presetIndex.value = index.coerceIn(0, themePresets.size - 1)
         themePrefs.edit().putString("preset_name", themePresets[_presetIndex.value].name).apply()
     }
 
     fun setCustomAccent(color: Color) {
+        dropImported()
         // Snapshot the current base only when leaving a real preset for custom mode
         if (_presetIndex.value != CUSTOM_PRESET_INDEX) {
             _customBaseIndex.value = _presetIndex.value
@@ -293,6 +314,7 @@ object AppThemeState {
     }
 
     fun currentColorSchemeSnapshot(): ColorScheme {
+        _imported.value?.let { return it.toColorScheme() }
         val index = _presetIndex.value
         val preset = if (index == CUSTOM_PRESET_INDEX)
             themePresets.getOrElse(_customBaseIndex.value) { themePresets.first() }

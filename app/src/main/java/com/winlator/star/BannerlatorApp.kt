@@ -33,6 +33,13 @@ class BannerlatorApp : Application() {
         // live game session in the main process.
         if (com.winlator.star.store.xbox.XboxLoginActivity.isLoginProcess()) return
 
+        // The app as the phone's home screen. Before any activity, so it sees them all.
+        try {
+            com.winlator.star.home.HomeLauncher.init(this)
+        } catch (t: Throwable) {
+            Log.w("BannerlatorApp", "home screen support not started", t)
+        }
+
         // Crash reporting first and on its own: it must be installed before anything below can throw,
         // and it must not be inside the try/catch that swallows perf-init failures. It chains to the
         // handler already in place, so the perf safety nets installed just after still run.

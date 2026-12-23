@@ -36,6 +36,9 @@ object UiSoundPacks {
     private const val STEAM_SHA256 = "07455cb31b28e153412be6cdc9553ee10e003125163ee2c32ae793a2aec9e164"
     private const val STEAM_SIZE = 4_715_638L
 
+    /** The sounds of the imported Playnite theme in use (playnite/PlayniteThemes.kt). */
+    const val THEME_ID = "playnite-theme"
+
     const val PREF_ON = "ui_sounds"
     const val PREF_PACK = "ui_sounds_pack"
     const val PREF_VOLUME = "ui_sounds_volume"
@@ -194,6 +197,46 @@ object UiSoundPacks {
                 tmp.outputStream().use { input.copyTo(it) }
             }
             Triple(id, Source.ZIP, null)
+        }
+    }
+
+    /** Makes a pack of a Playnite theme's two sounds ([move], [press]) and uses it. */
+    fun useThemeSounds(ctx: Context, name: String, move: File?, press: File?) {
+        scope.launch {
+            try {
+                val dest = File(root(ctx), THEME_ID)
+                dest.deleteRecursively()
+                dest.mkdirs()
+                val map = JSONObject()
+                fun add(from: File?, to: String, vararg cues: UiCue) {
+                    if (from == null) return
+                    val file = to + "." + from.extension.lowercase()
+                    from.copyTo(File(dest, file), overwrite = true)
+                    cues.forEach { c -> map.put(c.files.first(), org.json.JSONArray().put(file)) }
+                }
+                add(move, "move", UiCue.NAVIGATE, UiCue.SCROLL, UiCue.TAB)
+                add(press, "press", UiCue.SELECT, UiCue.LAUNCH, UiCue.PAGE_IN, UiCue.DIALOG_OPEN, UiCue.MENU_OPEN, UiCue.CONFIRM)
+                File(dest, UiSoundPack.MANIFEST).writeText(JSONObject().put("name", name).put("manifest_version", 2).put("mappings", map).toString())
+                File(dest, NOTE).writeText(JSONObject().put("source", Source.ZIP.name).put("name", name).toString())
+                prefs(ctx).edit().putString(PREF_PACK, THEME_ID).putBoolean(PREF_ON, true).apply()
+                _state.update { it.copy(packs = scan(ctx), selected = THEME_ID, on = true, error = null) }
+                // Loaded anew also when the last theme's sounds were in use under the same id.
+                UiSounds.configure(false, emptyMap(), "", 0f)
+                apply()
+            } catch (e: Exception) {
+                Log.w(TAG, "theme sounds", e)
+            }
+        }
+    }
+
+    /** Removes the theme's sounds and goes back to pack [id], on or off as before. */
+    fun dropThemeSounds(ctx: Context, id: String, on: Boolean) {
+        prefs(ctx).edit().putString(PREF_PACK, id).putBoolean(PREF_ON, on).apply()
+        _state.update { it.copy(selected = id, on = on, error = null) }
+        scope.launch {
+            File(root(ctx), THEME_ID).deleteRecursively()
+            _state.update { s -> s.copy(packs = scan(ctx)) }
+            apply()
         }
     }
 

@@ -303,6 +303,8 @@ internal fun SimpleAppearancePage(onBack: () -> Unit) {
             },
         ),
         MenuEntry("style", L("Interface style"), L("Lab, Deck, XMB or Classic"), trailing = style, icon = Icons.Filled.Dashboard, actions = styles),
+        MenuEntry("playnite", L("Playnite themes"), L("Import a theme made for Playnite, such as PS5ish"), trailing = com.winlator.star.playnite.PlayniteThemes.state.collectAsState().value.active?.theme?.name, icon = Icons.Filled.Palette, onA = { com.winlator.star.playnite.PlayniteThemesActivity.open(context) }),
+        MenuEntry("home", L("Home screen"), L("Open Win888lator with the home button and after a restart"), icon = Icons.Filled.Dashboard, onA = { com.winlator.star.home.HomeSwitch.show() }),
         MenuEntry(
             "look", L("Look"), L("Dark or light; the accent is your theme's"), trailing = if (AppThemeState.labLight) L("Light") else L("Dark"), icon = Icons.Filled.Palette,
             actions = listOf(
