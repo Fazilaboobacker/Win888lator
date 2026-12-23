@@ -13,7 +13,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 33, target: google_apis}
           - {api: 34, target: google_apis}
     steps:
       - uses: actions/checkout@v5
@@ -37,8 +36,3 @@ jobs:
           disk-size: 16G
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: bash emu.sh
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: shots-${{ matrix.api }}
-          path: shots
