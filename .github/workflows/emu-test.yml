@@ -1,0 +1,38 @@
+name: Emulator check (temporary)
+on:
+  push:
+    branches: [emu-test]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  emu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 51281322858
+          github-token: ${{ github.token }}
+          path: apk
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          find apk -type f | head; mkdir -p shots
+          curl -sL -o ps5.pthm https://github.com/davidkgriggs/PS5ish/releases/download/v5.0.3/PS5ish_676e10ec-adfe-48d8-a1bd-4d5771b5a2ca_5_0_3.pthm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 6144M
+          disk-size: 16G
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash emu.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots
