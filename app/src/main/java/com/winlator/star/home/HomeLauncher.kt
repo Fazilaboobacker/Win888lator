@@ -90,7 +90,7 @@ object HomeLauncher {
         if (call != AudioManager.MODE_NORMAL) return
         library = LockScreen.config.value.on
         // Android lets the home app do this from the background.
-        runCatching { app.startActivity(Intent(app, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        runCatching { app.startActivity(homeIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { Log.w(TAG, "could not open after the unlock", it) }
     }
 
@@ -102,7 +102,7 @@ object HomeLauncher {
     internal fun settle(c: Context) {
         refresh()
         if (!_isHome.value) return
-        runCatching { c.startActivity(Intent(c, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_QUIET, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
+        runCatching { c.startActivity(homeIntent().putExtra(HomeActivity.EXTRA_QUIET, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
             .onFailure { Log.w(TAG, "could not settle as home", it) }
     }
 
@@ -124,6 +124,10 @@ object HomeLauncher {
         if (home != null && home != app.packageName && home != "android") prefs(app).edit().putString(K_PHONE_HOME, home).apply()
     }
 
+    /**
+     * What the home button sends. Only a page opened by this, without naming the page, counts as "home" for Android; opened
+     * by its name, HomeActivity is a page like any other, and its app gets none of the home app's rights.
+     */
     private fun homeIntent() = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     private fun currentHome(c: Context): String? =
         c.packageManager.resolveActivity(homeIntent(), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
