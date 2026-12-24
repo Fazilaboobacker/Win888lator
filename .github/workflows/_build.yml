@@ -35,12 +35,13 @@ on:
       # Performance feature stays dormant. The proprietary jar is NEVER committed to the repo.
       GALAXY_PERF_SDK_JAR_B64:
         required: false
-      # The Bannerlator release key (PKCS12, base64) and its password. With them every APK is re-signed:
-      # AOSP test key + Bannerlator key + keystore/bannerlator.lineage (key rotation from Android 9 / API 28),
-      # so test-key installs update without uninstalling. Without them (forks) the APK stays test-key signed.
-      BANNERLATOR_KEYSTORE_B64:
+      # Win888lator's own release key (PKCS12, base64) and its password. With them every APK is re-signed:
+      # AOSP test key + own key + keystore/win888lator.lineage (key rotation from Android 9 / API 28), so
+      # test-key installs update without uninstalling, and nobody without the key can make an update.
+      # Without them the APK stays test-key signed: it can't update an install that has the own key.
+      WIN888LATOR_KEYSTORE_B64:
         required: false
-      BANNERLATOR_KEYSTORE_PASSWORD:
+      WIN888LATOR_KEYSTORE_PASSWORD:
         required: false
 
 permissions:
@@ -851,15 +852,15 @@ jobs:
         mv app/build/outputs/apk/${F}/release/app-${F}-release.apk \
            app/build/outputs/apk/${F}/release/Bannerlator-${N}-${F}.apk
 
-    - name: Sign with the Bannerlator key (handoff from the AOSP test key)
+    - name: Sign with Win888lator's own key (handoff from the AOSP test key)
       env:
-        KS_B64: ${{ secrets.BANNERLATOR_KEYSTORE_B64 }}
-        KS_PASS: ${{ secrets.BANNERLATOR_KEYSTORE_PASSWORD }}
+        KS_B64: ${{ secrets.WIN888LATOR_KEYSTORE_B64 }}
+        KS_PASS: ${{ secrets.WIN888LATOR_KEYSTORE_PASSWORD }}
       run: |
         set -euo pipefail
         APK="app/build/outputs/apk/${{ matrix.flavor.id }}/release/Bannerlator-${{ inputs.release_number }}-${{ matrix.flavor.id }}.apk"
         if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
-          echo "::warning::BANNERLATOR_KEYSTORE_* not set: the APK stays signed with the AOSP test key only"
+          echo "::warning::WIN888LATOR_KEYSTORE_* not set: the APK stays signed with the public test key and will not install over a release"
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$BT/zipalign" -c 4 "$APK"
           "$BT/apksigner" verify -v --print-certs "$APK" | grep -E "^Verifie|certificate (DN|SHA-256)"
@@ -876,8 +877,8 @@ jobs:
         printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/bl.p12"
         "$BT/apksigner" sign \
           --ks keystore/testkey.p12 --ks-key-alias testkey --ks-pass pass:android \
-          --next-signer --ks "$RUNNER_TEMP/bl.p12" --ks-key-alias bannerlator --ks-pass env:KS_PASS \
-          --lineage keystore/bannerlator.lineage --rotation-min-sdk-version 28 \
+          --next-signer --ks "$RUNNER_TEMP/bl.p12" --ks-key-alias win888lator --ks-pass env:KS_PASS \
+          --lineage keystore/win888lator.lineage --rotation-min-sdk-version 28 \
           --in "$APK" --out "$APK.signed"
         rm -f "$RUNNER_TEMP/bl.p12"
         mv "$APK.signed" "$APK"
@@ -886,8 +887,8 @@ jobs:
         V="$("$BT/apksigner" verify -v --print-certs "$APK")"
         grep -E "Verified using v[23] |Signer #1 certificate DN|V3.0 Signer: certificate (DN|SHA-256)" <<<"$V"
         grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' <<<"$V"
-        grep -qi 'V3.0 Signer: certificate SHA-256 digest: 163f18d19a9d747b81f2de64a28c6362e1bae7e7f3ec0c58cb2d9d01eea67d30' <<<"$V" \
-          || { echo "::error::v3 signer is not the Bannerlator key"; exit 1; }
+        grep -qi 'V3.0 Signer: certificate SHA-256 digest: f30073565a71849b4dabe423297bb73b09391b72b36ef3bb019bd4f6105a7590' <<<"$V" \
+          || { echo "::error::v3 signer is not Win888lator's key"; exit 1; }
 
     - name: Upload ${{ matrix.flavor.id }} APK artifact
       uses: actions/upload-artifact@v4
