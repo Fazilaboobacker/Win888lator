@@ -1,15 +1,21 @@
 package com.winlator.star.ui.deck
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.winlator.star.sd888.Sd888Prefs
 import com.winlator.star.ui.Sd888Ui
 
-/** The Deck / Lab in-game menu's look for the Snapdragon 888 options (ui.Sd888Panel). Saved for every game. */
+/** The Deck / Lab in-game menu's look for the Snapdragon 888 options (ui.Sd888Panel). Saved for every game or for this one. */
 internal object LabSd888Ui : Sd888Ui {
-    private val scopes = listOf(SaveScope.ALL)
+    private val scopes: List<SaveScope>
+        @Composable get() {
+            val own by Sd888Prefs.own.collectAsState()
+            return listOf(if (own) SaveScope.GAME else SaveScope.ALL)
+        }
 
     @Composable override fun Group(title: String, content: @Composable () -> Unit) {
         IgSectionLabel(title)

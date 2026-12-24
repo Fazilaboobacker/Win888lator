@@ -1517,6 +1517,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (!sessionFpsOn) return;
         if (wid == sessionFpsWindowId || (wid != -1 && (wid == frameRatingWindowId || wid == glZinkHealedWindowId))) {
             sessionFps.tick();
+            com.winlator.star.sd888.FrameTimes.frame();
             return;
         }
         try {
@@ -1530,6 +1531,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             if (game) {
                 sessionFpsWindowId = wid;
                 sessionFps.tick();
+                com.winlator.star.sd888.FrameTimes.frame();
             }
         } catch (Throwable ignored) {}
     }
@@ -4639,11 +4641,14 @@ public class XServerDisplayActivity extends AppCompatActivity {
             runOnUiThread(() -> { if (!exiting && xServer != null) reapplyFpsLimit(); });
         }
         @Override public void onWfgOptions(com.winlator.star.sd888.Sd888Settings s) {
-            pushWfgUserOptions(s);
-            if (waylandMode || !wfgNativeSession()) return;
-            pushWfgTuning();
-            // Even frames changes which display rate is asked for, and the limiter's fit to it.
-            if (nativeFgLocksHeld) reapplyFpsLimit();
+            runOnUiThread(() -> {   // also from the session's thread, when a profile or a comparison changes them
+                if (exiting) return;
+                pushWfgUserOptions(s);
+                if (waylandMode || !wfgNativeSession()) return;
+                pushWfgTuning();
+                // Even frames changes which display rate is asked for, and the limiter's fit to it.
+                if (nativeFgLocksHeld) reapplyFpsLimit();
+            });
         }
         @Override public void onTick() {
             if (nativeFgLocksHeld && evenFrames()
@@ -4654,7 +4659,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     /** WFG on X11 with "Even frames" on (sd888): a frame for every refresh, whatever the game's rate is. */
     private boolean evenFrames() {
         return !waylandMode && wfgNativeSession()
-            && com.winlator.star.sd888.Sd888Prefs.load(this).getWfgEven();
+            && com.winlator.star.sd888.Sd888Session.inForce(this).getWfgEven();
     }
 
     // The rate WFG on X11 is told the screen runs at. It used to be the panel's top rate always: with a 60 Hz lock on a
@@ -4673,7 +4678,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private void pushWfgTuning() {
         com.winlator.star.renderer.vulkan.VulkanRenderer vkr = vulkanRendererOrNull();
         if (vkr != null) vkr.setFrameGenTuning(XServerDrawerState.INSTANCE.getFrameGenFlowScale().getValue(),
-            wfgRefreshHz(), wfgCaptureHeight(com.winlator.star.sd888.Sd888Prefs.load(this)));
+            wfgRefreshHz(), wfgCaptureHeight(com.winlator.star.sd888.Sd888Session.inForce(this)));
     }
 
     /** Listen to the screen for a moment and give WFG the rate it really runs at. */
@@ -4739,7 +4744,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
      * may add per game frame.
      */
     private void applyWfgNative(int multiplier, float flowScale) {
-        final com.winlator.star.sd888.Sd888Settings sd888 = com.winlator.star.sd888.Sd888Prefs.load(this);
+        final com.winlator.star.sd888.Sd888Settings sd888 = com.winlator.star.sd888.Sd888Session.inForce(this);
         pushWfgUserOptions(sd888);
         if (waylandMode) {
             applyWaylandFrameGen(multiplier, flowScale, 0, WFG_PERF_PRESET);
@@ -11238,7 +11243,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 if (padFeedWaylandGame) com.winlator.star.inputcontrols.BannerinWriter.onGameFrame();
                 // yserver mode: the counters take yserver's rate of the game's presents instead.
                 boolean ysFps = yserverFpsLive();
-                if (sessionFpsOn && !ysFps) sessionFps.tick();   // the saved session stats, HUD or not (only the game surface reports frames)
+                if (sessionFpsOn && !ysFps) {   // the saved session stats, HUD or not (only the game surface reports frames)
+                    sessionFps.tick();
+                    com.winlator.star.sd888.FrameTimes.frame();
+                }
                 if (frameRatingWindowId == -1 || !hudCounterEnabled) return;
                 if (!ysFps) fpsCounter.tick();
                 android.os.Handler h = waylandHudSampler;
@@ -13729,7 +13737,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
 
         // Snapdragon 888 options (docs/SD888.md): core turns, heat FPS limit and their log. All off by default.
-        com.winlator.star.sd888.Sd888Session.start(this, sd888Host);
+        com.winlator.star.sd888.Sd888Session.start(this, sd888Host, shortcutName);
 
         // Standalone FPS limiter (guest-side, via the X11 Present extension): apply the resolved
         // per-game/container value up front, independent of the frame-gen engine. The in-game toggle

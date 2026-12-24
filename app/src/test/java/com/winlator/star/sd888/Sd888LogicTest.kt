@@ -88,7 +88,7 @@ class Sd888LogicTest {
         assertEquals(26, Sd888Settings(wfgStop = 99, wfgStart = 1).checked().wfgStart)
         val d = Sd888Settings()
         assertEquals(d, d.checked())
-        assertFalse(d.coreTurns || d.heat.enabled || d.logAlways || d.logging)
+        assertFalse(d.coreTurns || d.heat.enabled || d.logAlways || d.smartCores || d.gpuSaver || d.logging)
         assertEquals(20 to 24, d.wfgStop to d.wfgStart)
         assertTrue(d.copy(coreTurns = true).logging)
         assertTrue(HeatLimit.START_OPTIONS.contains(d.heat.startAt) && HeatLimit.COOL_OPTIONS.contains(d.heat.coolFps))
@@ -100,8 +100,6 @@ class Sd888LogicTest {
         assertEquals(13 to 15, s.wfgStopInForce to s.wfgStartInForce)
         assertEquals(20 to 24, s.copy(heat = hold.copy(hold = false)).let { it.wfgStopInForce to it.wfgStartInForce })
         assertEquals(10 to 12, s.copy(wfgStop = 10, wfgStart = 12).let { it.wfgStopInForce to it.wfgStartInForce })
-        assertEquals(Sd888Settings().recommended(), Sd888Settings().recommended().recommended())
-        assertEquals(Sd888Settings().recommended(), Sd888Settings().recommended().checked())
         assertEquals(HeatLimit.HOLD_AT_DEFAULT, Sd888Settings(heat = hold.copy(holdAt = 52.3)).checked().heat.holdAt, 0.0)
     }
 
@@ -146,8 +144,11 @@ class Sd888LogicTest {
 
     @Test fun logLine() {
         val r = LogRow(12.04, 50.55, "TURNS", 7, setOf(6, 7), "0+1+2", 24.96f, 49.9f, "HOT", 25, 4.8f,
-            1651, 1881, 443, 73, 38, false, "a \"b\", c")
-        assertEquals("12.0,50.6,TURNS,7,6+7,0+1+2,25.0,49.9,HOT,25,4.80,1651,1881,443,73,38,0,\"a 'b', c\"", r.csv())
+            1651, 1881, 443, 73, 38, false,
+            Extras(52.25, mapOf("xo-therm-step" to 50.55, "assign3-therm-step" to 48.0), FrameHist().apply { repeat(9) { add(40.0) }; add(95.0) },
+                212.4, 17.6, 9, 61, true, 5.234, null, "CPU"), "a \"b\", c")
+        assertEquals("12.0,50.6,TURNS,7,6+7,0+1+2,25.0,49.9,HOT,25,4.80,1651,1881,443,73,38,0," +
+            "52.3,xo-therm-step=50.6 assign3-therm-step=48.0,40.1,95.0,95.0,1,212,18,9,61,1,5.2,,CPU,\"a 'b', c\"", r.csv())
         assertEquals(LogRow.HEADER.split(',').size, r.copy(event = "").csv().split(',').size)
         assertTrue(r.copy(boardC = null, resting = null, phoneOff = null).csv().startsWith("12.0,,TURNS,,?,"))
     }

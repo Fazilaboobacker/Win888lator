@@ -3,9 +3,14 @@ package com.winlator.star.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.winlator.star.sd888.AbOption
 import com.winlator.star.sd888.CoreTurns
 import com.winlator.star.sd888.HeatLimit
+import com.winlator.star.sd888.Profile
 import com.winlator.star.sd888.Sd888Prefs
 import com.winlator.star.sd888.Sd888Session
 import com.winlator.star.sd888.Sd888Settings
@@ -25,8 +30,8 @@ internal interface Sd888Ui {
 }
 
 /**
- * The in-game menu's Snapdragon 888 options: core turns, heat FPS limit, WFG's limits and picture size, and the log.
- * Saved for every game, applied at once. "Prepare shaders before every start" is in the game's own settings (Caches).
+ * The in-game menu's Snapdragon 888 options: profiles, smart cores, GPU saver, core turns, heat FPS limit, WFG's limits and
+ * picture size, the comparison and the log. Saved for every game or for this one, applied at once. "Prepare shaders before every start" is in the game's own settings (Caches).
  */
 @Composable
 internal fun Sd888Panel(ui: Sd888Ui) {
@@ -36,11 +41,40 @@ internal fun Sd888Panel(ui: Sd888Ui) {
     fun save(next: Sd888Settings) = Sd888Prefs.save(context, next)
     fun degrees(v: Float) = "%.1f °C".format(Locale.US, v)
     fun half(v: Float) = (v * 2).roundToInt() / 2.0
+    fun watts(v: Double) = "%.1f W".format(Locale.US, v)
 
-    if (s != s.recommended()) ui.Group("Quick setup") {
-        ui.Action("Recommended settings", "Turns on core turns, a heat limit that holds the board at " +
-            "${degrees(HeatLimit.HOLD_AT_DEFAULT.toFloat())}, even frames and WFG at the game's size. You can change each one below.",
-            "Use them") { save(s.recommended()) }
+    ui.Group("Profile") {
+        ui.Choice("Profile", s.profile.hint, Profile.entries.map { it.label }, s.profile.ordinal) { save(Profile.entries[it].apply(s)) }
+        if (s.profile == Profile.AUTO) ui.Note("Short of now: ${now.shortOf.label}.")
+        if (Sd888Prefs.hasGame) {
+            val own by Sd888Prefs.own.collectAsState()
+            ui.Toggle("Only for this game", if (own) "This game keeps its own set. The other games are not touched." else
+                "Off: everything on this page counts for every game.", own) { Sd888Prefs.setOwn(context, it) }
+        }
+        val today = buildList {
+            now.belowCut?.takeIf { now.cut.isNotEmpty() }?.let { d ->
+                add("The board is ${degrees(kotlin.math.abs(d).toFloat())} ${if (d >= 0) "below" else "above"} the point where the phone takes CPU6 away (${now.cut}).")
+            }
+            now.budgetW?.let { w ->
+                add("The phone can lose about ${watts(w)} today" + (now.usualW?.let { u -> ", usually ${watts(u)}" } ?: "") + ". " +
+                    "The room and the cooler change this; after putting the cooler on or off it takes a few minutes to follow.")
+            }
+            now.sustainable?.let { add("In this game that makes about ${it.roundToInt()} real FPS.") }
+        }
+        if (today.isNotEmpty()) ui.Note(today.joinToString(" "))
+    }
+
+    ui.Group("Smart cores") {
+        ui.Toggle("Smart cores", "Heavy threads keep the fast cores. While they have to wait for one, light threads move to the " +
+            "small cores, and come back when there is room.", s.smartCores) { save(s.copy(smartCores = it)) }
+        if (s.smartCores && now.running) ui.Note(if (now.threadsOnSmall > 0) "${now.threadsOnSmall} light threads are on the small cores now." else
+            if (now.coresShort) "The fast cores are full, but no thread is light enough to move." else "There is room on the fast cores.")
+    }
+
+    ui.Group("GPU saver") {
+        ui.Toggle("GPU saver", "Holds the GPU at its lowest clock while that is enough for the FPS limit, and lets go when a frame " +
+            "comes late. Needs an FPS limit. New: compare it first (below).", s.gpuSaver) { save(s.copy(gpuSaver = it)) }
+        if (s.gpuSaver && now.gpuSaver.isNotEmpty()) ui.Note("Now: ${now.gpuSaver}.")
     }
 
     ui.Group("Core turns") {
@@ -78,8 +112,12 @@ internal fun Sd888Panel(ui: Sd888Ui) {
             ui.Choice("How", if (h.hold) "The limit moves by 1 FPS at a time and keeps the board just below the point where the " +
                 "phone switches CPU6 off. It finds what today's heat allows." else "Three fixed limits, by board temperature.",
                 listOf("Three steps", "Hold a temperature"), if (h.hold) 1 else 0) { save(s.copy(heat = h.copy(hold = it == 1))) }
+            ui.Toggle("Use the phone's own cut point", "Finds the sensor and temperature the phone really follows and moves the scale " +
+                "to it, so 52.8 °C here is always where it takes CPU6 away. Off: the board sensor as it is.", s.phoneCut) { save(s.copy(phoneCut = it)) }
             if (h.hold) {
-                ui.Number("Hold the board at", "The phone switches CPU6 off from about 52.8 °C.", h.holdAt.toFloat(),
+                ui.Toggle("Learn from play", "Measures what each frame rate costs in this game and how much heat the phone loses today, " +
+                    "and climbs only slowly above what that allows.", h.learn) { save(s.copy(heat = h.copy(learn = it))) }
+                ui.Number("Hold the board at", "The phone switches CPU6 off at 52.8 °C on this scale.", h.holdAt.toFloat(),
                     Sd888Settings.HOLD_AT_MIN.toFloat()..Sd888Settings.HOLD_AT_MAX.toFloat(), 0.1f, ::degrees) {
                     save(s.copy(heat = h.copy(holdAt = (it * 10).roundToInt() / 10.0)))
                 }
@@ -141,8 +179,29 @@ internal fun Sd888Panel(ui: Sd888Ui) {
         }, listOf("Full", "Game", "Half"), s.wfgSize.ordinal) { save(s.copy(wfgSize = WfgSize.entries[it])) }
     }
 
+    ui.Group("Compare") {
+        val c by Sd888Session.comparison.collectAsState()
+        var option by rememberSaveable { mutableIntStateOf(0) }
+        var length by rememberSaveable { mutableIntStateOf(0) }
+        val r = c
+        if (r != null && r.running) {
+            ui.Note("Comparing ${r.option.label}: ${if (r.on) "on" else "off"} now, ${r.minutesLeft.roundToInt()} minutes of play left. " +
+                "Stay in the same place in the game. Changing a setting stops it. ${r.verdict}")
+            ui.Action("Stop comparing", null, "Stop") { Sd888Session.stopComparison() }
+        } else {
+            ui.Choice("Compare on and off", "Turns one option on and off in turns while you play, so both sides get the same heat. " +
+                "The only fair test here: from day to day the phone changes more than most options do.",
+                AbOption.entries.map { it.label }, option) { option = it }
+            ui.Choice("Length", null, listOf("24 minutes", "56 minutes"), length) { length = it }
+            ui.Action("Start comparing", "Best with an FPS limit, unplugged, in a place you can stay in.", "Start") {
+                Sd888Session.startComparison(AbOption.entries[option], if (length == 0) 3 else 7)
+            }
+            if (r != null) ui.Note(r.verdict + if (r.path.isNotEmpty()) " Saved in ${r.path}" else "")
+        }
+    }
+
     ui.Group("Log") {
-        ui.Toggle("Log without core turns and heat limit", "The log runs by itself while either of them is on. Turn this " +
+        ui.Toggle("Log with everything off", "The log runs by itself while one of these options is on. Turn this " +
             "on to record a run without them, to compare.", s.logAlways) { save(s.copy(logAlways = it)) }
         ui.Note(if (now.logPath.isEmpty()) "Saved in Download/Win888lator. Nothing is sent anywhere." else "Writing ${now.logPath}")
     }
