@@ -800,6 +800,13 @@ jobs:
           echo "No Galaxy SDK secret set — building without it (Galaxy feature dormant)."
         fi
 
+    # Thread placement and the GPU clock request against a model of the phone's kernel (docs/SD888.md).
+    - name: Snapdragon 888 native test (on this machine)
+      run: |
+        cd app/src/main/cpp/sd888tests
+        gcc -O2 -Wall -pthread -o "$RUNNER_TEMP/sd888-native-test" sd888_native_test.c
+        "$RUNNER_TEMP/sd888-native-test"
+
     - name: Build with Gradle
       # ONE flavor per job → only one ~588MB APK packages here, so the old
       # `--no-parallel --max-workers=1` OOM-guard is dropped; full workers now.
@@ -858,6 +865,9 @@ jobs:
           "$BT/apksigner" verify -v --print-certs "$APK" | grep -E "^Verifie|certificate (DN|SHA-256)"
           "$BT/aapt" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label:|native-code)"
           unzip -p "$APK" lib/arm64-v8a/libvulkan_renderer.so | grep -c "debug.sd888.wfg"
+          for f in libwinlator.so:ThreadControl_nativeRead libwinlator.so:ThreadControl_nativePlace libgpuclock.so:GpuSaverNative_nativeSet; do
+            unzip -p "$APK" "lib/arm64-v8a/${f%%:*}" | grep -c "Java_com_winlator_star_sd888_${f##*:}"
+          done
           sha256sum "$APK"; stat -c '%s bytes' "$APK"
           exit 0
         fi
@@ -886,3 +896,12 @@ jobs:
         path: app/build/outputs/apk/${{ matrix.flavor.id }}/release/Bannerlator-${{ inputs.release_number }}-${{ matrix.flavor.id }}.apk
         if-no-files-found: error
         retention-days: 7
+
+    # After the upload, so the APK is there to look at even when a test fails.
+    - name: Snapdragon 888 unit tests
+      if: matrix.flavor.id == 'standard'
+      run: |
+        set -o pipefail
+        ./gradlew testStandardReleaseUnitTest --tests 'com.winlator.star.sd888.*' -i \
+          -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1g" -Pkotlin.incremental=false 2>&1 \
+          | grep -E "PASSED|FAILED|cuts/h|heat budget|A/B,|model,|BUILD|error:|^e: "
