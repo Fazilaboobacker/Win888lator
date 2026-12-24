@@ -106,6 +106,8 @@ public class GameSessionForegroundService extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         super.onTaskRemoved(rootIntent);
+        // The lock or home screen went, not the game.
+        if (com.winlator.star.home.FrontTasks.isFront(rootIntent)) return;
         Log.i(TAG, "Task removed (user swipe). Tearing down session and exiting process.");
         // Recents-swipe destroys the activity WITHOUT running XServerDisplayActivity.exit(), so the
         // wine session would otherwise survive as an orphan (its stale wineserver/process tree then

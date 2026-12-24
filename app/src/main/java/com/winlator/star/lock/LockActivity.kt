@@ -42,13 +42,13 @@ class LockActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         preview = intent.getBooleanExtra(EXTRA_PREVIEW, false)
         // Android brought back an old one that has nothing to lock.
-        if (!preview && !LockScreen.locked) { finishAndRemoveTask(); return }
+        if (!preview && !LockScreen.locked) { finish(); return }
         if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
         else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (!preview) LockScreen.attach(this)
-        onBackPressedDispatcher.addCallback(this) { if (preview) finishAndRemoveTask() }
+        onBackPressedDispatcher.addCallback(this) { if (preview) finish() }
         setContent {
             val cfg by LockScreen.config.collectAsState()
             val look = remember(cfg.theme) { LockThemes.find(this, cfg.theme) }
@@ -65,7 +65,7 @@ class LockActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!preview && !LockScreen.locked) { finishAndRemoveTask(); return }
+        if (!preview && !LockScreen.locked) { finish(); return }
         awake.value = true
         hideBars()
         touched()
@@ -101,7 +101,7 @@ class LockActivity : ComponentActivity() {
 
     private fun open() {
         if (opening) return
-        if (preview) { finishAndRemoveTask(); fade(); return }
+        if (preview) { finish(); fade(); return }
         opening = true
         val km = getSystemService(KeyguardManager::class.java)
         if (km == null || !km.isKeyguardLocked) { LockScreen.opened(quick = false); return }
@@ -118,7 +118,7 @@ class LockActivity : ComponentActivity() {
     /** Called by [LockScreen] once the way is free. */
     internal fun leave(quick: Boolean) {
         if (isFinishing) return
-        finishAndRemoveTask()
+        finish()
         if (quick) @Suppress("DEPRECATION") overridePendingTransition(0, 0) else fade()
     }
 

@@ -130,6 +130,7 @@ class SteamForegroundService : Service() {
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        if (com.winlator.star.home.FrontTasks.isFront(rootIntent)) return
         if (hasActiveDownload()) {
             Log.i(TAG, "Task removed — staying up for an active download")
             return

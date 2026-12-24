@@ -35,6 +35,13 @@ class LockTest {
         assertFalse(LockRules.openedByPhone(locked = false, hasPin = true))
     }
 
+    /** Closing the lock screen once ended the game under it. */
+    @Test fun theGameSurvivesTheLockScreenGoing() {
+        assertTrue(com.winlator.star.home.FrontTasks.isFront("com.winlator.star.lock.LockActivity"))
+        assertTrue(com.winlator.star.home.FrontTasks.isFront("com.winlator.star.home.HomeActivity"))
+        for (c in listOf("com.winlator.star.MainActivity", "com.winlator.star.XServerDisplayActivity", null)) assertFalse(com.winlator.star.home.FrontTasks.isFront(c))
+    }
+
     @Test fun swipes() {
         val h = 1644f; val d = 4f
         assertTrue(LockRules.swipeOpens(500f, h, 0f, d))
