@@ -1,5 +1,21 @@
 # Changes for the Snapdragon 888
 
+## sd888-7 (24 December 2026)
+
+Tested on a virtual Android 13 phone, not on a real one yet. The lock screen is off until switched on.
+
+- New: **lock screen** (Appearance > Lock screen). Over the phone's own lock, in landscape, when the power button turns the screen on.
+  Opens with a swipe, the circle (tap or hold) or one controller button of your choice; each can be off, but one way by touch stays.
+  The phone's PIN is only ever typed on Android's own page. A finger read by the power button skips the lock screen.
+- New: **qylock themes** for it (https://github.com/Darkkal44/qylock): the picture or video, font and colours of 44 themes, fetched
+  from qylock's own page one at a time. Or your own picture, video or .zip. No theme files are in this repo.
+- New: **Library > Apps**: every app on the phone, with search, favourites, app info, uninstall, hide and "Add to Games". L2 / R2
+  switches between Games and Apps. In Deck, XMB and Classic a button at the top opens it.
+- **Signing:** APKs now carry Win888lator's own key instead of only Android's public test key, with a hand-over (`keystore/win888lator.lineage`),
+  so they install over older builds. After that, an APK with only the test key is refused.
+
+Going back: older builds have only the test key, so they no longer install over this one without uninstalling (which deletes the app's data).
+
 ## sd888-6 (24 December 2026)
 
 Not run on a phone yet. Everything new is off until switched on.
