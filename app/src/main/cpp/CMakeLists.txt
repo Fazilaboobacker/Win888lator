@@ -42,6 +42,7 @@ add_library(winlator SHARED
         winlator/vulkan.c
         winlator/perf_turbo.c
         winlator/affinity.c
+        winlator/thread_place.c
         winlator/mali_counters.cpp
 )
 
@@ -347,6 +348,7 @@ target_link_libraries(steamctrl
 add_library(gpuclock SHARED
         gpuclock/kgsl_clock.c
         gpuclock/kgsl_busy.c
+        gpuclock/kgsl_saver.c
 )
 
 # The phone's own Vulkan driver for the device details pop-up (deviceinfo/VulkanInfo.kt). Ported from DroidDeck.
