@@ -118,6 +118,8 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+private const val HOLD_MS = 450
+
 /** The lock screen as it works: swiping lifts the clock away, the circle fills while it is held. */
 @Composable
 internal fun LockLive(look: LockThemes.Installed, cfg: LockConfig, playing: Boolean, again: Int, onOpen: () -> Unit, modifier: Modifier = Modifier) {
@@ -152,13 +154,17 @@ internal fun LockLive(look: LockThemes.Installed, cfg: LockConfig, playing: Bool
             if (cfg.circle == LockRules.Circle.TAP) {
                 if (waitForUpOrCancellation() != null) open()
             } else {
+                // Timed by the clock, not by the animation: with Android's animations turned off that would be over at once.
+                var held = false
                 val fill = scope.launch {
-                    hold.animateTo(1f, tween(450, easing = LinearEasing))
+                    launch { hold.animateTo(1f, tween(HOLD_MS, easing = LinearEasing)) }
+                    delay(HOLD_MS.toLong())
+                    held = true
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     open()
                 }
                 waitForUpOrCancellation()
-                if (hold.value < 1f) { fill.cancel(); scope.launch { hold.animateTo(0f, tween(160)) } }
+                if (!held) { fill.cancel(); scope.launch { hold.animateTo(0f, tween(160)) } }
             }
         }
     }
