@@ -77,6 +77,9 @@ class CutPointTest {
         assertNotNull(note)
         assertEquals(CutPoint.Point(names[2], 47.5, CutPoint.Source.RULES, "GAME"), c.now)
         assertNull(c.look(6.0, at(50.6, 47.6, 47.6), hot))
+        // The next session starts with it.
+        val next = CutPoint(rules, names, names[0], fast, CutPoint.restore(CutPoint.store(c.seen)))
+        assertEquals(c.now, next.now)
     }
 
     @Test fun theCurrentLimitIsNotAHeatCut() {

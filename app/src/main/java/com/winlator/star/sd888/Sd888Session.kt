@@ -259,7 +259,14 @@ object Sd888Session {
                         (lastOff!! - off).sorted().forEach { events += "phone switched on CPU$it" }
                     }
                     if (off != null) lastOff = off
+                    val scaleBefore = cut.scaled(readings)
+                    val pointBefore = cut.now
                     cut.look(t, readings, off)?.let { events += it }
+                    if (s.phoneCut && cut.now != pointBefore) {
+                        val by = (cut.scaled(readings) ?: 0.0) - (scaleBefore ?: 0.0)
+                        holdGov.shift(by)
+                        budget.shift(by)
+                    }
                     val raw = sensors.board?.first?.let { readings[it] }
                     val board = if (s.phoneCut) cut.scaled(readings) else raw
                     val coreCut = off.orEmpty().any { it in cores.fast && it != cores.prime }

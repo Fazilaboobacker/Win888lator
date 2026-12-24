@@ -36,6 +36,17 @@ class HeatHoldTest {
         for (i in 0..20) { assertTrue(h.update(t, 51.0, false, 20f, s) < before); t += 2.0 }
     }
 
+    @Test fun anotherSensorIsNotAJump() {
+        fun run(shift: Double): Int {
+            val h = HeatHold(); var fps = 0
+            for (i in 0..30) h.update(i * 2.0, 49.0, false, 24f, s)
+            h.shift(shift)
+            for (i in 31..36) fps = h.update(i * 2.0, 49.0 + 2.0, false, 24f, s)
+            return fps
+        }
+        assertTrue("${run(2.0)} ${run(0.0)}", run(2.0) > run(0.0))
+    }
+
     @Test fun staysWithinItsRange() {
         val h = HeatHold()
         val r = Random(1)

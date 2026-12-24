@@ -32,6 +32,18 @@ internal class CutPoint(rules: ThermalRules?, readable: Collection<String>, priv
     var now: Point = pick()
         private set
 
+    init {
+        // The set that fitted the last cut of an earlier session, rather than the one the phone starts with.
+        fitting(seen.mapValues { it.value.last() })?.let { now = it }
+    }
+
+    /** The rule whose cut is nearest to these readings, the one in use first. Null = none is near. */
+    private fun fitting(at: Map<String, Double>): Point? {
+        val near = known.filter { r -> at[r.sensor]?.let { abs(it - r.cutC) <= FITS } == true }
+        val r = near.firstOrNull { it.name == now.rule && it.sensor == now.sensor } ?: near.minByOrNull { abs(at.getValue(it.sensor) - it.cutC) }
+        return r?.let { Point(it.sensor, it.cutC, Source.RULES, it.name) }
+    }
+
     private fun pick(): Point {
         known.firstOrNull { it.onAtBoot && !it.wrong }?.let { return Point(it.sensor, it.cutC, Source.RULES, it.name) }
         seen.filterValues { it.size >= ENOUGH }.minByOrNull { (n, v) -> v.max() - v.min() + if (n == board) 0.0 else 0.05 }
@@ -57,9 +69,8 @@ internal class CutPoint(rules: ThermalRules?, readable: Collection<String>, priv
             for ((n, c) in at) seen[n] = (seen[n].orEmpty() + c).takeLast(KEEP)
             val old = now
             if (known.isNotEmpty()) {
-                val best = known.filter { r -> at[r.sensor]?.let { abs(it - r.cutC) <= FITS } == true }
-                val fits = best.firstOrNull { it.name == now.rule && it.sensor == now.sensor } ?: best.minByOrNull { abs(at.getValue(it.sensor) - it.cutC) }
-                if (fits != null) now = Point(fits.sensor, fits.cutC, Source.RULES, fits.name)
+                val fits = fitting(at)
+                if (fits != null) now = fits
                 else {
                     known.firstOrNull { it.name == now.rule && it.sensor == now.sensor }?.wrong = true
                     now = pick()

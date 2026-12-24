@@ -65,6 +65,9 @@ class HeatHold {
         return (fps + 0.5).toInt()
     }
 
+    /** The scale moved by [by] °C (another sensor, [CutPoint]): the readings so far move along, or it would look like a jump. */
+    fun shift(by: Double) = seen.forEach { it[1] += by }
+
     /** Board now and in [AHEAD_S] seconds, from a straight line through the last [WINDOW_S] seconds. */
     private fun trend(t: Double): Pair<Double, Double> {
         val n = seen.size

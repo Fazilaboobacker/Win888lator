@@ -11,7 +11,7 @@ import kotlin.math.exp
  * through those points crosses zero at the budget. Older points fade, so putting the cooler on or off shows in a few minutes.
  */
 internal class HeatBudget(private val holdAt: Double) {
-    private class Sample(val t: Double, val board: Double, val watts: Double)
+    private class Sample(val t: Double, var board: Double, val watts: Double)
 
     private val recent = ArrayDeque<Sample>()
     private var nextAt = Double.NaN
@@ -58,6 +58,9 @@ internal class HeatBudget(private val holdAt: Double) {
         point(power - LOSS_W_PER_C * (mb - holdAt), perMin)
         points++
     }
+
+    /** The scale moved by [by] °C (another sensor, [CutPoint]). */
+    fun shift(by: Double) = recent.forEach { it.board += by }
 
     /** After a pause, or on the charger, the line of readings starts again. What was learned stays. */
     private fun forget() {
