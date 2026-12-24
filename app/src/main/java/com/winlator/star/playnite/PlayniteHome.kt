@@ -252,8 +252,12 @@ internal fun PlayniteHome(
             Text(L("Games"), color = ink, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1)
             if (!portrait) {
                 Spacer(Modifier.width(22.dp))
-                Box(Modifier.themeTile(focus, RoundedCornerShape(6.dp), 1f) { onNavigate(LabRoutes.LIBRARY) }.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                Box(Modifier.themeTile(focus, RoundedCornerShape(6.dp), 1f) { com.winlator.star.ui.simple.LabLibrary.apps = false; onNavigate(LabRoutes.LIBRARY) }.padding(horizontal = 8.dp, vertical = 5.dp)) {
                     Text(L("Library"), color = dim, fontFamily = font, fontSize = 20.sp, maxLines = 1)
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.themeTile(focus, RoundedCornerShape(6.dp), 1f) { com.winlator.star.ui.simple.LabLibrary.apps = true; onNavigate(LabRoutes.LIBRARY) }.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                    Text(L("Apps"), color = dim, fontFamily = font, fontSize = 20.sp, maxLines = 1)
                 }
             }
             Spacer(Modifier.weight(1f))

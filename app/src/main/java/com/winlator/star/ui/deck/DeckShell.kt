@@ -1198,6 +1198,7 @@ private fun DeckTopBar(
             DeckBumperButton("R1") { onCycle(1) }
         }
         DeckSearchButton(onSearch)
+        com.winlator.star.apps.AppsButton()
         com.winlator.star.home.HomeSwitchButton()
         DeckStatus(avatarUrl = avatarUrl, showBattery = true, onAccount = onAccount)
     }
@@ -1233,6 +1234,7 @@ private fun DeckCompactTopBar(tab: DeckTab, avatarUrl: String?, onAccount: () ->
         )
         DeckSearchButton(onSearch, dpad)
         DeckRotateButton()
+        com.winlator.star.apps.AppsButton(dpad = dpad)
         com.winlator.star.home.HomeSwitchButton(dpad = dpad)
         DeckStatus(avatarUrl = avatarUrl, showBattery = showBattery, onAccount = onAccount, dpad = dpad)
     }
@@ -1456,6 +1458,7 @@ private fun DeckFloatingBar(
         FloatingBumper("R1") { onCycle(1) }
         Spacer(Modifier.weight(1f))
         DeckRotateButton(tint = Color(0xFFAAAAAA), size = ss.dp(34f * k), iconSize = ss.dp(18f * k))
+        com.winlator.star.apps.AppsButton(size = ss.dp(34f * k), icon = ss.dp(18f * k), tint = Color(0xFFAAAAAA), dpad = false)
         com.winlator.star.home.HomeSwitchButton(size = ss.dp(34f * k), icon = ss.dp(18f * k), off = Color(0xFFAAAAAA), dpad = false)
         Box(modifier = Modifier.alpha(0.75f)) { com.winlator.star.store.SteamConnectionPill(compact = true) }
         Text(clock, color = Color(0xFFDDDDDD), fontSize = ss.sp(15f * k), fontWeight = FontWeight.Light, maxLines = 1)
@@ -1623,6 +1626,7 @@ private fun DeckSideRail(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize().padding(vertical = 8.dp),
         ) {
+            com.winlator.star.apps.AppsButton()
             com.winlator.star.home.HomeSwitchButton()
             // What the tab list has left after the foot below; on a short screen the tabs are sized from it.
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {

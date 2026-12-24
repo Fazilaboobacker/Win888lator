@@ -105,6 +105,7 @@ fun HomeSwitchHost(mayAsk: Boolean) {
         if (on) {
             LabToolRow(L("Open when I unlock the phone"), L("Whatever was open before"), toggle = unlock) { HomeLauncher.setOnUnlock(context, !unlock) }
         }
+        LabToolRow(L("Lock screen"), L("Your own lock screen: qylock themes, swipe, circle or a controller button")) { close(); com.winlator.star.lock.LockSettingsActivity.open(context) }
         LabToolRow(L("Open %1\$s once", phone), if (on) L("The home button comes back here") else null) { close(); HomeLauncher.openPhoneHome(context) }
     }
 }

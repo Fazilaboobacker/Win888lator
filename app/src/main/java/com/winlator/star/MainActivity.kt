@@ -115,6 +115,8 @@ class MainActivity : AppCompatActivity() {
 
         /** Takes the main screen to its first page (the home button, home/HomeActivity.kt). Null while there is none. */
         @JvmField var goHome: (() -> Unit)? = null
+        /** Shows the library: Lab's Library page, the first page in the other styles. */
+        @JvmField var goLibrary: (() -> Unit)? = null
     }
 
     @JvmField val preloaderDialog: PreloaderDialog = PreloaderDialog(this)
@@ -197,6 +199,9 @@ class MainActivity : AppCompatActivity() {
 
         PACKAGE_NAME = applicationContext.packageName
         goHome = { pendingRoute.value = Screen.Games.route }
+        goLibrary = {
+            pendingRoute.value = if (AppThemeState.uiStyle.value == AppThemeState.UI_STYLE_DECK && AppThemeState.simpleLook) com.winlator.star.ui.simple.LabRoutes.LIBRARY else Screen.Games.route
+        }
         AppThemeState.init(this)
         // Apply the user's App-orientation preference to THIS app-UI activity only (the game's
         // XServerDisplayActivity manages its own orientation and is unaffected).
@@ -426,7 +431,7 @@ class MainActivity : AppCompatActivity() {
         }
         // Kill any armed win-fg diagnostic-log capture (logcat subprocess) so it can't outlive the app.
         // The game (XServerDisplayActivity) shares this process, so a mid-play capture survives until here.
-        if (isFinishing) goHome = null
+        if (isFinishing) { goHome = null; goLibrary = null }
         WinFgDiag.stopDiagLog(this)
         stopSettingsSteamController()
         super.onDestroy()
@@ -908,6 +913,7 @@ private fun ClassicAppShell(
                         transparent = barOverlay,
                         actions = {
                             topBarActionsState.value(this)
+                            com.winlator.star.apps.AppsButton()
                             com.winlator.star.home.HomeSwitchButton()
                         },
                     )

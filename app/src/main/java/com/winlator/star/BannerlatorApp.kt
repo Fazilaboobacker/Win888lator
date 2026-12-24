@@ -39,6 +39,11 @@ class BannerlatorApp : Application() {
         } catch (t: Throwable) {
             Log.w("BannerlatorApp", "home screen support not started", t)
         }
+        try {
+            if (com.winlator.star.lock.LockScreen.mainProcess(this)) com.winlator.star.lock.LockScreen.init(this)
+        } catch (t: Throwable) {
+            Log.w("BannerlatorApp", "lock screen not started", t)
+        }
 
         // Crash reporting first and on its own: it must be installed before anything below can throw,
         // and it must not be inside the try/catch that swallows perf-init failures. It chains to the

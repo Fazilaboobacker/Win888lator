@@ -74,6 +74,19 @@ import com.winlator.star.ui.screens.rememberShortcutLauncher
 import com.winlator.star.ui.theme.AppThemeState
 import kotlinx.coroutines.delay
 
+/** The Library page: Games and Apps, side by side as tabs. L2 / R2 or a tap switches; the choice stays until the app closes. */
+@Composable
+internal fun LabLibraryTabsPage(onNavigate: (String) -> Unit) {
+    val deckActions = LocalDeckActions.current
+    DisposableEffect(deckActions) {
+        val step: (Int) -> Unit = { LabLibrary.apps = !LabLibrary.apps }
+        deckActions.subTab.value = step
+        deckActions.subTabLabel.value = L("Games / Apps")
+        onDispose { if (deckActions.subTab.value === step) deckActions.subTab.value = null }
+    }
+    if (LabLibrary.apps) com.winlator.star.apps.LabAppsPage(onPick = { LabLibrary.apps = it }) else LabLibraryPage(onNavigate)
+}
+
 /**
  * Lab's Library: every game as a card, last played first or as picked (Name A–Z / Z–A, Container), one store or all,
  * in the card style of Appearance. A opens a game's page, X its menu. Select picks games to remove together.
@@ -125,20 +138,17 @@ internal fun LabLibraryPage(onNavigate: (String) -> Unit, vm: ShortcutsViewModel
     val deckActions = LocalDeckActions.current
     DisposableEffect(deckActions, picking) {
         val legend = if (picking) listOf("B" to L("Done"), "A" to L("Pick"), "X" to L("Game menu"))
-        else listOf("B" to L("Back"), "A" to L("Open"), "X" to L("Game menu"), "L1 R1" to L("Section"))
+        else listOf("B" to L("Back"), "A" to L("Open"), "X" to L("Game menu"), "L2 R2" to L("Apps"), "L1 R1" to L("Section"))
         deckActions.ownLegend.value = legend
         onDispose { if (deckActions.ownLegend.value === legend) deckActions.ownLegend.value = null }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val title: @Composable () -> Unit = {
-                Column {
-                    Text(L("Library"), color = SimpleStrong, fontFamily = SoraFamily, fontWeight = FontWeight.Bold, fontSize = 24.sp)
-                    Text(
-                        if (picking) L("%1\$s picked", picked.size) else if (games.size == 1) L("1 game") else L("%1\$s games", games.size),
-                        color = SimpleMuted, fontSize = 13.sp,
-                    )
-                }
+                com.winlator.star.apps.LibraryTabs(
+                    apps = false,
+                    line = if (picking) L("%1\$s picked", picked.size) else if (games.size == 1) L("1 game") else L("%1\$s games", games.size),
+                ) { LabLibrary.apps = it }
             }
             val buttons: @Composable () -> Unit = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {

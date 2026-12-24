@@ -19,6 +19,8 @@ import android.util.Log
 import com.winlator.star.MainActivity
 import com.winlator.star.WaylandDisplayActivity
 import com.winlator.star.XServerDisplayActivity
+import com.winlator.star.lock.LockActivity
+import com.winlator.star.lock.LockScreen
 import com.winlator.star.steamclient.SteamClientActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,12 +62,14 @@ object HomeLauncher {
         _onUnlock.value = prefs(app).getBoolean(K_UNLOCK, true)
         refresh()
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            /** The app's own pages, not the two that only stand in front of them. */
+            private fun isPage(a: Activity) = a !is HomeActivity && a !is LockActivity
             private fun isGame(a: Activity) = a is XServerDisplayActivity || a is WaylandDisplayActivity || a is SteamClientActivity
             override fun onActivityCreated(a: Activity, b: Bundle?) { if (isGame(a)) games.add(a) }
-            override fun onActivityStarted(a: Activity) { if (a !is HomeActivity) visible++ }
-            override fun onActivityResumed(a: Activity) { if (a !is HomeActivity) top = a.javaClass else refresh(); if (a is MainActivity) refresh() }
+            override fun onActivityStarted(a: Activity) { if (isPage(a)) visible++ }
+            override fun onActivityResumed(a: Activity) { if (isPage(a)) top = a.javaClass; if (a is HomeActivity || a is MainActivity) refresh() }
             override fun onActivityPaused(a: Activity) {}
-            override fun onActivityStopped(a: Activity) { if (a !is HomeActivity) visible = (visible - 1).coerceAtLeast(0) }
+            override fun onActivityStopped(a: Activity) { if (isPage(a)) visible = (visible - 1).coerceAtLeast(0) }
             override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
             override fun onActivityDestroyed(a: Activity) { games.remove(a) }
         })
@@ -79,13 +83,23 @@ object HomeLauncher {
     /** What was on screen comes back first; then the app comes to the front unless it is there already. */
     private fun unlocked() {
         refresh()
+        // Our own lock screen is still up: it says when it is open ([afterLock]).
+        if (LockScreen.locked) return
         if (!_isHome.value || !_onUnlock.value || visible > 0) return
         val call = (app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.mode ?: AudioManager.MODE_NORMAL
         if (call != AudioManager.MODE_NORMAL) return
+        library = LockScreen.config.value.on
         // Android lets the home app do this from the background.
         runCatching { app.startActivity(Intent(app, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { Log.w(TAG, "could not open after the unlock", it) }
     }
+
+    /** The app's own lock screen was opened. */
+    internal fun afterLock() = unlocked()
+
+    private var library = false
+    /** True once after an unlock that ends in the library. */
+    internal fun takeLibrary(): Boolean = library.also { library = false }
 
     fun setOnUnlock(c: Context, on: Boolean) {
         _onUnlock.value = on

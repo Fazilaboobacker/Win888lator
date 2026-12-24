@@ -60,6 +60,8 @@ internal object LabLibrary {
     private var prefs: SharedPreferences? = null
     var sort by mutableStateOf(LibrarySort.RECENT); private set
     var filter by mutableStateOf(""); private set
+    /** The Library shows the phone's apps instead of the games. */
+    var apps by mutableStateOf(false)
 
     fun init(context: Context) {
         if (prefs != null) return

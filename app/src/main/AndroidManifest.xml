@@ -65,6 +65,8 @@
          extraction (UnpackService) isn't paused/killed by aggressive OEM power managers. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Library > Apps: "Uninstall" opens Android's own question. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
@@ -135,6 +137,33 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- The app's own lock screen (lock/LockScreen.kt), over the phone's. Its own task, so what was open stays as it was
+             under it, and always landscape, either way up. -->
+        <activity
+            android:name="com.winlator.star.lock.LockActivity"
+            android:theme="@style/AppThemeFullscreen.Dark"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:screenOrientation="sensorLandscape"
+            android:resizeableActivity="false"
+            android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation|uiMode"
+            tools:targetApi="27" />
+
+        <activity
+            android:name="com.winlator.star.lock.LockSettingsActivity"
+            android:theme="@style/AppTheme.Dark"
+            android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation" />
+
+        <activity
+            android:name="com.winlator.star.apps.AppsActivity"
+            android:theme="@style/AppTheme.Dark"
+            android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation" />
 
         <activity
             android:name="com.winlator.star.playnite.PlayniteThemesActivity"

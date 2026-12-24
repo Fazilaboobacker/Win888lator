@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.OutlinedTextField
@@ -228,7 +229,7 @@ internal fun NavGraphBuilder.simpleRoutes(
     onAbout: () -> Unit,
     onLaunchStore: (Screen) -> Unit,
 ) {
-    composable(LabRoutes.LIBRARY) { LabLibraryPage(onNavigate = open) }
+    composable(LabRoutes.LIBRARY) { LabLibraryTabsPage(onNavigate = open) }
     composable(LabRoutes.STORES) { LabStoresPage(onLaunchStore = onLaunchStore, onBack = back) }
     composable(LabRoutes.GAME, arguments = listOf(navArgument("path") { type = NavType.StringType; defaultValue = "" })) { e ->
         LabGamePage(path = e.arguments?.getString("path").orEmpty(), onNavigate = open, onBack = back)
@@ -305,6 +306,7 @@ internal fun SimpleAppearancePage(onBack: () -> Unit) {
         MenuEntry("style", L("Interface style"), L("Lab, Deck, XMB or Classic"), trailing = style, icon = Icons.Filled.Dashboard, actions = styles),
         MenuEntry("playnite", L("Playnite themes"), L("Import a theme made for Playnite, such as PS5ish"), trailing = com.winlator.star.playnite.PlayniteThemes.state.collectAsState().value.active?.theme?.name, icon = Icons.Filled.Palette, onA = { com.winlator.star.playnite.PlayniteThemesActivity.open(context) }),
         MenuEntry("home", L("Home screen"), L("Open Win888lator with the home button and after a restart"), icon = Icons.Filled.Dashboard, onA = { com.winlator.star.home.HomeSwitch.show() }),
+        MenuEntry("lock", L("Lock screen"), L("Your own lock screen: qylock themes, swipe, circle or a controller button"), icon = Icons.Filled.LockOpen, onA = { com.winlator.star.lock.LockSettingsActivity.open(context) }),
         MenuEntry(
             "look", L("Look"), L("Dark or light; the accent is your theme's"), trailing = if (AppThemeState.labLight) L("Light") else L("Dark"), icon = Icons.Filled.Palette,
             actions = listOf(

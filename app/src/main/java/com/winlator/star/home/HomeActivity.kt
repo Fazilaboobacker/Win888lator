@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.winlator.star.MainActivity
+import com.winlator.star.lock.LockScreen
 import com.winlator.star.ui.simple.L
 import com.winlator.star.ui.simple.LabToolRow
 import com.winlator.star.ui.theme.WinlatorTheme
@@ -76,8 +77,10 @@ class HomeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The home button does not get past the lock screen.
+        if (LockScreen.locked) { page.value = Page.NONE; LockScreen.show(); return }
         when {
-            HomeLauncher.gameOpen -> page.value = Page.GAME
+            HomeLauncher.gameOpen -> { HomeLauncher.takeLibrary(); page.value = Page.GAME }
             tooManyStarts() -> page.value = Page.TROUBLE
             else -> { page.value = Page.NONE; openApp() }
         }
@@ -89,7 +92,9 @@ class HomeActivity : ComponentActivity() {
         val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         // The home button on the app's own screen goes to its first page.
-        if (fresh && HomeLauncher.mainOnTop && !HomeLauncher.gameOpen) MainActivity.goHome?.invoke()
+        if (HomeLauncher.takeLibrary()) MainActivity.goLibrary?.invoke()
+        else if (fresh && HomeLauncher.mainOnTop && !HomeLauncher.gameOpen) MainActivity.goHome?.invoke()
+        if (fresh) com.winlator.star.apps.AppsActivity.close()
         startActivity(i)
     }
 
