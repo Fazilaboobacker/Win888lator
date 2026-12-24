@@ -12,6 +12,20 @@ internal class PhoneSensors(private val thermal: File = File("/sys/class/thermal
 
     fun boardC(): Double? = board?.second?.let { celsius(read(it)) }
 
+    /** The temperature zones that can matter for the phone's heat protection, by name. Zones without a sensible value are left out. */
+    fun candidates(extra: Collection<String> = emptyList()): Map<String, File> {
+        val out = LinkedHashMap<String, File>()
+        board?.let { (n, f) -> out[n] = f }
+        for ((n, f) in zones) {
+            val plain = CutPoint.plain(n)
+            if (n in out || out.keys.any { CutPoint.plain(it) == plain }) continue
+            if (extra.any { CutPoint.same(it, n) } || (plain.startsWith("assign") && "therm" in plain) || "skin" in plain && "modem" !in plain) out[n] = f
+        }
+        return out
+    }
+
+    fun celsius(file: File): Double? = celsius(read(file))?.takeIf { it in 1.0..120.0 }
+
     /** Cores the phone's own heat protection holds back now, or null when that can't be read. */
     fun coresOff(): Set<Int>? {
         val off = isolated.filterValues { (read(it)?.toIntOrNull() ?: 0) > 0 }.keys
@@ -28,11 +42,19 @@ internal class PhoneSensors(private val thermal: File = File("/sys/class/thermal
     private fun khz(core: Int, name: String): Int? =
         read(File(cpu, "cpu$core/cpufreq/$name"))?.toIntOrNull()?.takeIf { it > 0 }?.div(1000)
 
-    private fun findBoard(): Pair<String, File>? {
-        val zones = thermal.listFiles { _, n -> n.startsWith("thermal_zone") }.orEmpty()
+    /** The Adreno's lowest clock in MHz, null = not readable. */
+    fun lowestGpuMhz(kgsl: File = File("/sys/class/kgsl/kgsl-3d0")): Int? =
+        read(File(kgsl, "gpu_available_frequencies"))?.split(' ')?.mapNotNull { it.trim().toLongOrNull() }?.filter { it > 50_000_000 }?.minOrNull()
+            ?.let { (it / 1_000_000).toInt() }
+            ?: read(File(kgsl, "min_clock_mhz"))?.toIntOrNull()?.takeIf { it in 50..1500 }
+
+    private val zones: List<Pair<String, File>> by lazy {
+        thermal.listFiles { _, n -> n.startsWith("thermal_zone") }.orEmpty()
             .mapNotNull { z -> read(File(z, "type"))?.let { it to File(z, "temp") } }
-        return pickBoard(zones.filter { (_, f) -> celsius(read(f))?.let { it in 10.0..80.0 } == true })
+            .filter { (_, f) -> celsius(read(f))?.let { it in 10.0..80.0 } == true }
     }
+
+    private fun findBoard(): Pair<String, File>? = pickBoard(zones)
 
     /** The phone's "cpu-isolateN" cooling devices: above 0 means core N is taken away from everyone. */
     private fun findIsolation(): Map<Int, File> =
@@ -43,7 +65,7 @@ internal class PhoneSensors(private val thermal: File = File("/sys/class/thermal
         }.toMap()
 
     companion object {
-        // Best first. Sony's thermal engine on the Xperia 1 III follows xo-therm.
+        // Best first. What the phone's protection really follows is worked out in CutPoint.
         private val NAMES = listOf("xo-therm", "skin", "quiet", "back", "case", "sys-therm", "board", "conn-therm")
 
         fun <T> pickBoard(zones: List<Pair<String, T>>): Pair<String, T>? {

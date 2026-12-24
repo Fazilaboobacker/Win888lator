@@ -26,7 +26,7 @@ object HeatLimit {
     val WARM_OPTIONS = listOf(40, 35, 30, 25)
     val HOT_OPTIONS = listOf(30, 25, 24, 20)
 
-    /** Sony's cut of CPU6 comes at 52.8 °C or more; a little under it leaves room for a sudden heavy scene. */
+    /** The phone's cut of CPU6 is at 52.8 °C on the common scale ([CutPoint]); a little under it leaves room for a sudden heavy scene. */
     const val HOLD_AT_DEFAULT = 52.3
     val HOLD_MIN_OPTIONS = listOf(14, 16, 18, 20, 24)
     val HOLD_MAX_OPTIONS = listOf(24, 30, 40, 60)
@@ -43,6 +43,8 @@ object HeatLimit {
         val holdAt: Double = HOLD_AT_DEFAULT,
         val holdMin: Int = 16,
         val holdMax: Int = 30,
+        /** Hold: let the frame rate that earlier play showed to be sustainable guide the limit. */
+        val learn: Boolean = true,
     ) {
         val hotAt: Double get() = startAt + 1.0
         val coolBelow: Double get() = startAt - 1.0

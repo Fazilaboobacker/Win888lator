@@ -25,9 +25,11 @@ class HeatHold {
 
     /**
      * The limit for now. [coreCut] = the phone holds back a fast core besides the fastest one (that one is given up
-     * first and matters least). [realFps] 0 = not known.
+     * first and matters least). [realFps] 0 = not known. [guide] = the rate the phone can keep up today in this game, by
+     * what it measured ([HeatBudget], [FpsCost]), null = not known: near the hold temperature the limit climbs above it
+     * slowly and drifts back. On the model that takes away most of the cuts that are left, for about 2% of the average rate.
      */
-    fun update(t: Double, boardC: Double?, coreCut: Boolean, realFps: Float, s: HeatLimit.Settings): Int {
+    fun update(t: Double, boardC: Double?, coreCut: Boolean, realFps: Float, s: HeatLimit.Settings, guide: Double? = null): Int {
         val lo = s.holdMin.toDouble()
         val hi = maxOf(s.holdMax, s.holdMin).toDouble()
         if (fps.isNaN()) { fps = hi; ceiling = hi }
@@ -51,6 +53,10 @@ class HeatHold {
             val most = if (cool) 0.5 else 0.1
             var step = (GAIN * (s.holdAt - ahead)).coerceIn(-0.6, most)
             if (cool && ahead < s.holdAt) step = most
+            if (guide != null && now > s.holdAt - NEAR_C && fps > guide) {
+                if (step > 0) step *= GUIDE_CLIMB
+                step -= minOf(fps - guide, 6.0) * GUIDE_PULL
+            }
             fps += step * dt
             // A game that can't reach the limit makes it meaningless: keep it near what it does, so it bites at once.
             if (realFps > 0f && realFps < fps - 3.0) fps = maxOf(realFps + 3.0, fps - 0.5 * dt)
@@ -75,6 +81,9 @@ class HeatHold {
         const val AHEAD_S = 30.0
         const val FORGET_S = 150.0
         const val COOL_C = 4.0
+        const val NEAR_C = 3.0
+        const val GUIDE_CLIMB = 0.3
+        const val GUIDE_PULL = 0.03     // FPS per second for each FPS above it
         const val GAIN = 0.035          // FPS per second and °C
     }
 }

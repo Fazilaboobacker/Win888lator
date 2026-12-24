@@ -97,6 +97,36 @@ class HeatHoldTest {
         }
     }
 
+    /** What the phone can keep up today, by what it measured, only counts near the hold temperature and never raises the limit. */
+    @Test fun theLearnedRateGuides() {
+        val cold = HeatHold()
+        for (i in 0..60) assertEquals(30, cold.update(i * 2.0, 45.0, false, 30f, s, 20.0))
+        fun after(guide: Double?): Int { val h = HeatHold(); var fps = 0; for (i in 0..60) fps = h.update(i * 2.0, 51.0, false, 30f, s, guide); return fps }
+        assertEquals(30, after(null)); assertEquals(30, after(40.0))
+        assertTrue("${after(20.0)}", after(20.0) in 20..26)
+    }
+
+    /** The same hour twice: with nothing learned, and with what an hour before it taught. A model, not a measurement. */
+    @Test fun learningMeansFewerCuts() {
+        fun hour(cooling: Double, seed: Long, cost: FpsCost, use: Boolean): Hour {
+            val h = HeatHold(); val budget = HeatBudget(s.holdAt); val r = Random(seed + 1000)
+            return play(cooling, seed) { t, b, cut, real ->
+                val watts = 2.5 + 0.14 * real + (if (b < 51.5) 0.6 else 0.0) + r.nextGaussian() * 0.4
+                budget.add(t, b, watts, false)
+                if (!cut) cost.add(real.toDouble(), watts)
+                h.update(t, b, cut, real, s, if (use) budget.watts()?.let { cost.fpsFor(it) } else null)
+            }
+        }
+        for ((name, cooling) in listOf("5.8 W day" to 0.84, "5.3 W day" to 1.0, "4.7 W day" to 1.28)) {
+            val a = (1L..8L).map { hour(cooling, it, FpsCost(), false) }
+            val b = (1L..8L).map { val c = FpsCost(); hour(cooling, it + 50, c, false); hour(cooling, it, c, true) }
+            println("%s: without %.1f fps, %.1f cuts/h | learned %.1f fps, %.1f cuts/h".format(name,
+                a.map { it.fps }.average(), a.map { it.cuts }.average(), b.map { it.fps }.average(), b.map { it.cuts }.average()))
+            assertTrue(b.sumOf { it.cuts } <= a.sumOf { it.cuts })
+            assertTrue(b.map { it.fps }.average() > a.map { it.fps }.average() - 0.8)
+        }
+    }
+
     @Test fun measuresTheScreen() {
         val p = 16_683_333L     // 59.94 Hz, with refreshes missed now and then
         var t = 5_000_000_000L
