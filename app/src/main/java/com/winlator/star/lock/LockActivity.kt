@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -103,6 +104,7 @@ class LockActivity : ComponentActivity() {
         if (opening) return
         if (preview) { finish(); fade(); return }
         opening = true
+        Log.i("LockScreen", "asked to open")
         val km = getSystemService(KeyguardManager::class.java)
         if (km == null || !km.isKeyguardLocked) { LockScreen.opened(quick = false); return }
         // The phone's own lock is still closed: Android opens it, or shows its own PIN page first.

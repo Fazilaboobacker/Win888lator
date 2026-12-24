@@ -110,6 +110,7 @@ internal object LockScreen {
             return
         }
         locked = true
+        Log.i(TAG, "screen off: lock screen up")
         show()
     }
 
@@ -129,6 +130,7 @@ internal object LockScreen {
     fun opened(quick: Boolean) {
         if (!locked) return
         locked = false
+        Log.i(TAG, if (quick) "opened by the phone" else "opened")
         shown?.get()?.leave(quick)
         // What was open before (a game) comes back first; the library only opens when nothing of the app did.
         ui.postDelayed({ HomeLauncher.afterLock() }, 700)

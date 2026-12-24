@@ -131,11 +131,13 @@ internal fun LockLive(look: LockThemes.Installed, cfg: LockConfig, playing: Bool
     val density = LocalDensity.current.density
     val swipe = if (!cfg.swipeOn) Modifier else Modifier.pointerInput(Unit) {
         val tracker = VelocityTracker()
+        // Counted here and not read back from the animation, which runs behind while the phone is busy with a game.
+        var pulled = 0f
         detectVerticalDragGestures(
-            onDragStart = { tracker.resetTracking() },
+            onDragStart = { tracker.resetTracking(); pulled = 0f },
             onDragEnd = {
                 val h = size.height.toFloat()
-                if (LockRules.swipeOpens(up.value * h, h, -tracker.calculateVelocity().y, density)) {
+                if (LockRules.swipeOpens(pulled, h, -tracker.calculateVelocity().y, density)) {
                     scope.launch { up.animateTo(1f, tween(160)) }
                     open()
                 } else scope.launch { up.animateTo(0f, spring()) }
@@ -144,7 +146,9 @@ internal fun LockLive(look: LockThemes.Installed, cfg: LockConfig, playing: Bool
         ) { change, dy ->
             change.consume()
             tracker.addPosition(change.uptimeMillis, change.position)
-            scope.launch { up.snapTo((up.value - dy / size.height).coerceIn(0f, 1f)) }
+            pulled = (pulled - dy).coerceIn(0f, size.height.toFloat())
+            val to = pulled / size.height
+            scope.launch { up.snapTo(to) }
         }
     }
     val haptic = LocalHapticFeedback.current
