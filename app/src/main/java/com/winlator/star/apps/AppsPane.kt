@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -103,6 +104,9 @@ internal fun AppsPane(search: AppsSearch, modifier: Modifier = Modifier, title: 
     LaunchedEffect(s.apps != null) { delay(120); runCatching { first.requestFocus() } }
     BackHandler(enabled = search.text.isNotEmpty()) { search.text = "" }
     val top = fav.firstOrNull() ?: rest.firstOrNull()
+    // The grid keeps its place when something is added above it, which would hide a new favourite.
+    val grid = rememberLazyGridState()
+    LaunchedEffect(s.favourites, search.text) { grid.scrollToItem(0) }
 
     fun open(a: PhoneApps.App) { if (!PhoneApps.open(context, a)) toast(context, L("Couldn't open %1\$s", a.label)) }
 
@@ -120,7 +124,7 @@ internal fun AppsPane(search: AppsSearch, modifier: Modifier = Modifier, title: 
             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { title(line); buttons() }
         }
         LazyVerticalGrid(
-            GridCells.Adaptive(96.dp), contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
+            GridCells.Adaptive(96.dp), state = grid, contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize(),
         ) {
             if (fav.isNotEmpty()) {

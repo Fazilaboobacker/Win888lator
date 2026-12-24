@@ -133,7 +133,7 @@ private fun LearnButton(onClose: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.82f)).clickable(enabled = true, onClick = onClose), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(24.dp)) {
-            Text(L("Press the controller button you want"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(L("Press the controller button you want"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Text(if (cfg.key == 0) L("Now: none") else L("Now: %1\$s", LockRules.keyName(cfg.key)), color = cs.primary, fontSize = 18.sp)
             Text(L("Tap anywhere to keep it as it is"), color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
         }
@@ -278,7 +278,7 @@ private fun Catalog(onBack: () -> Unit) {
         if (s.busy != null) { Text(L("Downloading %1\$s", cat?.themes?.firstOrNull { it.id == s.busy }?.name ?: ""), color = cs.onBackground, fontSize = 14.sp); LabBar(s.progress, Modifier.fillMaxWidth()) }
         s.error?.let { Text(L("Download failed: %1\$s", it), color = cs.error, fontSize = 14.sp) }
         LazyVerticalGrid(
-            GridCells.Adaptive(200.dp), contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
+            GridCells.Adaptive(158.dp), contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize(),
         ) {
             val list = cat?.themes.orEmpty()
