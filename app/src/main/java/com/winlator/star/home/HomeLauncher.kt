@@ -67,7 +67,7 @@ object HomeLauncher {
             private fun isGame(a: Activity) = a is XServerDisplayActivity || a is WaylandDisplayActivity || a is SteamClientActivity
             override fun onActivityCreated(a: Activity, b: Bundle?) { if (isGame(a)) games.add(a) }
             override fun onActivityStarted(a: Activity) { if (isPage(a)) visible++ }
-            override fun onActivityResumed(a: Activity) { if (isPage(a)) top = a.javaClass; if (a is HomeActivity || a is MainActivity) refresh() }
+            override fun onActivityResumed(a: Activity) { if (isPage(a)) top = a.javaClass; if (a is HomeActivity || a is MainActivity) refresh(); if (isPage(a) && !isGame(a)) LockScreen.repair(a) }
             override fun onActivityPaused(a: Activity) {}
             override fun onActivityStopped(a: Activity) { if (isPage(a)) visible = (visible - 1).coerceAtLeast(0) }
             override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
@@ -92,6 +92,18 @@ object HomeLauncher {
         // Android lets the home app do this from the background.
         runCatching { app.startActivity(Intent(app, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { Log.w(TAG, "could not open after the unlock", it) }
+    }
+
+    /**
+     * Shows the home page for a moment and comes straight back to what is on screen. Being chosen as home is not enough for
+     * Android to let the app open its lock screen from the background: its home page must also be the last one shown. Call it
+     * while the app is on screen.
+     */
+    internal fun settle(c: Context) {
+        refresh()
+        if (!_isHome.value) return
+        runCatching { c.startActivity(Intent(c, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_QUIET, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
+            .onFailure { Log.w(TAG, "could not settle as home", it) }
     }
 
     /** The app's own lock screen was opened. */

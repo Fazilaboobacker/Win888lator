@@ -159,10 +159,11 @@ private fun Main(resumed: Int, onLearn: () -> Unit, onBack: () -> Unit, onCatalo
     var menuFor by remember { mutableStateOf<LockThemes.Installed?>(null) }
     val cs = MaterialTheme.colorScheme
     val pin = remember(resumed) { context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true }
-    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { HomeLauncher.refresh() }
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { HomeLauncher.settle(context) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         HomeLauncher.refresh()
-        if (r.resultCode != Activity.RESULT_OK && !HomeLauncher.isHome.value) runCatching { settings.launch(HomeLauncher.settingsIntent()) }
+        if (HomeLauncher.isHome.value) HomeLauncher.settle(context)
+        else if (r.resultCode != Activity.RESULT_OK) runCatching { settings.launch(HomeLauncher.settingsIntent()) }
     }
     fun becomeHome() = scope.launch {
         HomeLauncher.prepare(context)
@@ -192,7 +193,7 @@ private fun Main(resumed: Int, onLearn: () -> Unit, onBack: () -> Unit, onCatalo
                 toggle = cfg.on, requester = first,
             ) {
                 LockScreen.set { it.copy(on = !cfg.on) }
-                if (!cfg.on && !home) becomeHome()
+                if (!cfg.on) { if (home) HomeLauncher.settle(context) else becomeHome() }
             }
             if (cfg.on && !home) LabToolRow(L("Not working yet: Win888lator has to be the home screen"), L("Tap to choose it"), danger = true) { becomeHome() }
             if (cfg.tripped) Text(L("It switched itself off after it failed to open three times."), color = cs.error, fontSize = 14.sp)

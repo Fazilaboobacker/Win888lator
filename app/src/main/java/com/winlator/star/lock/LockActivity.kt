@@ -102,7 +102,8 @@ class LockActivity : ComponentActivity() {
 
     private fun open() {
         if (opening) return
-        if (preview) { finish(); fade(); return }
+        // Nothing is locked (any more): never keep anyone out.
+        if (preview || !LockScreen.locked) { finish(); fade(); return }
         opening = true
         Log.i("LockScreen", "asked to open")
         val km = getSystemService(KeyguardManager::class.java)

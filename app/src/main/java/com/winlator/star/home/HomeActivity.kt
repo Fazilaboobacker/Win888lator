@@ -42,11 +42,14 @@ import com.winlator.star.ui.theme.WinlatorTheme
 class HomeActivity : ComponentActivity() {
     private val page = mutableStateOf(Page.NONE)
     private var fresh = true
+    /** Only here to be seen by Android ([HomeLauncher.settle]): everything stays as it was. */
+    private var quiet = false
 
     private enum class Page { NONE, GAME, TROUBLE }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        quiet = savedInstanceState == null && intent.getBooleanExtra(EXTRA_QUIET, false)
         // Home is the last page there is.
         onBackPressedDispatcher.addCallback(this) {}
         setContent {
@@ -73,6 +76,7 @@ class HomeActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         fresh = true
+        quiet = intent.getBooleanExtra(EXTRA_QUIET, false)
     }
 
     override fun onResume() {
@@ -80,6 +84,7 @@ class HomeActivity : ComponentActivity() {
         // The home button does not get past the lock screen.
         if (LockScreen.locked) { page.value = Page.NONE; LockScreen.show(); return }
         when {
+            quiet -> { page.value = Page.NONE; quiet = false; fresh = false; openApp() }
             HomeLauncher.gameOpen -> { HomeLauncher.takeLibrary(); page.value = Page.GAME }
             tooManyStarts() -> page.value = Page.TROUBLE
             else -> { page.value = Page.NONE; openApp() }
@@ -116,5 +121,8 @@ class HomeActivity : ComponentActivity() {
 
     private fun clearStarts() { prefs().edit().clear().apply() }
 
-    private companion object { const val STABLE_MS = 8_000L }
+    internal companion object {
+        const val EXTRA_QUIET = "quiet"
+        private const val STABLE_MS = 8_000L
+    }
 }

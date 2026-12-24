@@ -65,9 +65,9 @@ fun HomeSwitchHost(mayAsk: Boolean) {
     val on by HomeLauncher.isHome.collectAsState()
     val unlock by HomeLauncher.onUnlock.collectAsState()
     var askedAt by remember { mutableStateOf(0L) }
-    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { HomeLauncher.refresh() }
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { HomeLauncher.settle(context) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        HomeLauncher.refresh()
+        HomeLauncher.settle(context)
         // After "don't ask again" Android answers no at once, without showing anything: open its list instead.
         if (r.resultCode != Activity.RESULT_OK && SystemClock.elapsedRealtime() - askedAt < 700) runCatching { settings.launch(HomeLauncher.settingsIntent()) }
     }

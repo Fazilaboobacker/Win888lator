@@ -1,6 +1,7 @@
 package com.winlator.star.lock
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.Application
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
@@ -54,6 +55,16 @@ internal object LockScreen {
     @Volatile var locked = false
         private set
     private var shown: WeakReference<LockActivity>? = null
+    /** The lock screen that was asked for is there. */
+    private var came = false
+    /** Android refused to show it ([HomeLauncher.settle]). */
+    private var refused = false
+    private val check = Runnable {
+        if (!locked || came || there()) return@Runnable
+        Log.w(TAG, "Android did not show the lock screen")
+        locked = false
+        refused = true
+    }
 
     private fun prefs() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun keyguard() = app.getSystemService(KeyguardManager::class.java)
@@ -111,8 +122,16 @@ internal object LockScreen {
         }
         locked = true
         Log.i(TAG, "screen off: lock screen up")
+        came = false
         show()
+        ui.removeCallbacks(check)
+        ui.postDelayed(check, 4000)
     }
+
+    /** It exists or is on its way: a phone busy with a game takes a while, which is not a refusal. */
+    private fun there(): Boolean = shown?.get()?.let { !it.isFinishing && !it.isDestroyed } == true || runCatching {
+        app.getSystemService(ActivityManager::class.java).appTasks.any { it.taskInfo?.baseIntent?.component?.className == LockActivity::class.java.name }
+    }.getOrDefault(true)
 
     /** Puts the lock screen in front. */
     fun show() {
@@ -124,7 +143,14 @@ internal object LockScreen {
     /** From the settings: the same screen, without locking anything. */
     fun preview(a: Activity) = a.startActivity(Intent(a, LockActivity::class.java).putExtra(LockActivity.EXTRA_PREVIEW, true))
 
-    fun attach(a: LockActivity) { shown = WeakReference(a) }
+    fun attach(a: LockActivity) { shown = WeakReference(a); came = true }
+
+    /** After a refusal, as soon as a page of the app is on screen again. */
+    fun repair(a: Activity) {
+        if (!refused || locked) return
+        refused = false
+        HomeLauncher.settle(a)
+    }
 
     /** The way in is free. [quick]: the phone opened itself (finger or PIN), so ours goes without an animation. */
     fun opened(quick: Boolean) {
