@@ -2,7 +2,7 @@
 
 ## sd888-7 (24 December 2026)
 
-Tested on a virtual Android 13 phone, not on a real one yet. The lock screen is off until switched on.
+Tested on virtual Android 13 and 14 phones, not on a real one yet. The lock screen is off until switched on.
 
 - New: **lock screen** (Appearance > Lock screen). Over the phone's own lock, in landscape, when the power button turns the screen on.
   Opens with a swipe, the circle (tap or hold) or one controller button of your choice; each can be off, but one way by touch stays.
