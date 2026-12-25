@@ -1,0 +1,43 @@
+name: Virtual phone (temporary)
+on:
+  push:
+    branches: [sd888-7-emu]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  emu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 33, target: google_apis, what: stuckland, n: 1}
+          - {api: 33, target: google_apis, what: stuckland, n: 2}
+          - {api: 33, target: google_apis, what: control, n: 1}
+          - {api: 33, target: google_apis, what: stuck, n: 1}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL; df -h / | tail -1
+      - uses: actions/download-artifact@v4
+        if: matrix.what == 'update'
+        with: {run-id: 51509105523, github-token: "${{ github.token }}", path: old}
+      - uses: actions/download-artifact@v4
+        with: {run-id: 51708615594, github-token: "${{ github.token }}", path: new}
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          pip install --quiet pillow || pip install --quiet --break-system-packages pillow
+          echo "OLD=$(find $PWD/old -name '*.apk' 2>/dev/null | head -1)" >> $GITHUB_ENV; echo "NEW=$(find $PWD/new -name '*.apk' | head -1)" >> $GITHUB_ENV
+      - uses: reactivecircus/android-emulator-runner@v2
+        env: {OWNKEY: "1", WHAT: "${{ matrix.what }}"}
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 6144M
+          disk-size: 16G
+          emulator-options: -no-window -gpu ${{ matrix.gpu || 'lavapipe' }} -noaudio -no-boot-anim -no-snapshot
+          script: bash emu.sh
