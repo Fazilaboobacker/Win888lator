@@ -1,0 +1,29 @@
+name: Sign (temporary)
+on:
+  push:
+    branches: [sd888-7-sign]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {run-id: 51706654243, github-token: "${{ github.token }}", path: in}
+      - run: |
+          IN=$(find in -name '*.apk'); sha256sum "$IN"
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); echo "$BT"; mkdir -p out
+          OUT=out/Win888lator-sd888-7.apk
+          java -Xmx3g -cp $BT/lib/apksigner.jar ci/sign/DetachedSign.java "$IN" $OUT keystore/testkey.p12 keystore/win888lator.x509.pem keystore/win888lator.lineage signatures.txt | tee r.txt; R=${PIPESTATUS[0]}
+          if [ $R = 3 ]; then echo "asked; nothing to upload yet"; exit 0; fi
+          [ $R = 0 ] || exit $R
+          $BT/zipalign -c 4 $OUT; $BT/apksigner verify -v --print-certs $OUT | grep -E "^Verif|DN|SHA-256 digest"
+          $BT/apksigner verify --print-certs $OUT | grep -qi f30073565a71849b4dabe423297bb73b09391b72b36ef3bb019bd4f6105a7590
+          $BT/apksigner lineage --in $OUT --print-certs | grep -E "DN|installed data|rollback|permission"
+          sha256sum $OUT; stat -c '%s bytes' $OUT; echo "DONE=1" >> $GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        if: env.DONE == '1'
+        with: {name: Win888lator-sd888-7, path: out/*.apk, retention-days: 90, compression-level: 0}
