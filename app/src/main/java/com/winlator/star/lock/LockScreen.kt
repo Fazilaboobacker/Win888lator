@@ -130,7 +130,8 @@ internal object LockScreen {
 
     /** It exists or is on its way: a phone busy with a game takes a while, which is not a refusal. */
     private fun there(): Boolean = shown?.get()?.let { !it.isFinishing && !it.isDestroyed } == true || runCatching {
-        app.getSystemService(ActivityManager::class.java).appTasks.any { it.taskInfo?.baseIntent?.component?.className == LockActivity::class.java.name }
+        // An earlier one that is gone stays in Android's list for a while, with nothing in it.
+        app.getSystemService(ActivityManager::class.java).appTasks.any { t -> t.taskInfo?.let { it.numActivities > 0 && it.baseIntent?.component?.className == LockActivity::class.java.name } == true }
     }.getOrDefault(true)
 
     /** Puts the lock screen in front. */
