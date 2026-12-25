@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.OrientationEventListener
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -25,7 +26,13 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
-/** The lock screen itself: over the phone's own lock, always in landscape. See [LockScreen]. */
+/**
+ * The lock screen itself: over the phone's own lock, always in landscape. See [LockScreen].
+ *
+ * The page stays in the phone's own orientation, like the phone's PIN page, and only draws sideways ([Sideways]). Asking
+ * Android to turn the screen would turn it at every step (lock screen, PIN page, lock screen, game) while the phone is
+ * busiest, and the first Android 13 never takes a touch or key again when its own interface answers a turn too late.
+ */
 class LockActivity : ComponentActivity() {
     private val ui = Handler(Looper.getMainLooper())
     private val awake = mutableStateOf(false)
@@ -35,6 +42,13 @@ class LockActivity : ComponentActivity() {
     private var preview = false
     private var opening = false
     private var axis = 0
+    /** Held with its left side up: the picture is the other way round. */
+    private val turned = mutableStateOf(false)
+    private val tilt by lazy {
+        object : OrientationEventListener(this) {
+            override fun onOrientationChanged(degrees: Int) { turned.value = LockRules.turned(degrees, turned.value) }
+        }
+    }
 
     private val dim = Runnable { dimmed.value = true; brightness(0.02f) }
     private val healthy = Runnable { LockScreen.works() }
@@ -50,10 +64,13 @@ class LockActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (!preview) LockScreen.attach(this)
         onBackPressedDispatcher.addCallback(this) { if (preview) finish() }
+        turned.value = LockScreen.turned
         setContent {
             val cfg by LockScreen.config.collectAsState()
             val look = remember(cfg.theme) { LockThemes.find(this, cfg.theme) }
-            LockLive(look, cfg, playing = awake.value && !dimmed.value, again = again.intValue, onOpen = ::open, modifier = Modifier.fillMaxSize())
+            Sideways(turned.value) {
+                LockLive(look, cfg, playing = awake.value && !dimmed.value, again = again.intValue, onOpen = ::open, modifier = Modifier.fillMaxSize())
+            }
         }
     }
 
@@ -68,6 +85,7 @@ class LockActivity : ComponentActivity() {
         super.onResume()
         if (!preview && !LockScreen.locked) { finish(); return }
         awake.value = true
+        tilt.enable()
         hideBars()
         touched()
         if (!preview) { LockScreen.trying(); ui.postDelayed(healthy, 1500) }
@@ -76,6 +94,8 @@ class LockActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         awake.value = false
+        tilt.disable()
+        LockScreen.turned = turned.value
         ui.removeCallbacks(dim)
         ui.removeCallbacks(healthy)
         // Leaving in the normal way counts as working too: a quick unlock, or the screen going off again.

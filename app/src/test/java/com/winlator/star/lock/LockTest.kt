@@ -115,6 +115,14 @@ class LockTest {
 
     private fun dir(vararg files: Pair<String, String>): File = tmp.newFolder().also { d -> files.forEach { (n, t) -> File(d, n).apply { parentFile!!.mkdirs(); writeText(t) } } }
 
+    @Test fun picturesTopFollowsThePhone() {
+        // Android counts clockwise from upright: 270 is ordinary landscape, 90 the other way round.
+        assertFalse(LockRules.turned(270, was = true))
+        assertTrue(LockRules.turned(90, was = false))
+        // Upright, upside down, on the way there, or lying flat: as it was.
+        for (d in listOf(0, 20, 180, 340, 359, -1)) for (was in listOf(true, false)) assertEquals("$d", was, LockRules.turned(d, was))
+    }
+
     @Test fun readsAThemeFolder() {
         val d = dir(
             "theme.conf" to "[General]\n# a note\nbackground=bg.mp4\ntype=video\ncolor=#df7a8c\n", "bg.mp4" to "v", "preview.jpg" to "a much longer file than the video",

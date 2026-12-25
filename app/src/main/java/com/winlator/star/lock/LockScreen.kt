@@ -55,6 +55,8 @@ internal object LockScreen {
     @Volatile var locked = false
         private set
     private var shown: WeakReference<LockActivity>? = null
+    /** Which way up the phone was held last ([LockActivity]). */
+    var turned = false
     /** The lock screen that was asked for is there. */
     private var came = false
     /** Android refused to show it ([HomeLauncher.settle]). */

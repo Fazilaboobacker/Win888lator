@@ -139,7 +139,7 @@
         </activity>
 
         <!-- The app's own lock screen (lock/LockScreen.kt), over the phone's. Its own task, so what was open stays as it was
-             under it, and always landscape, either way up. -->
+             under it. It draws itself in landscape, without turning the phone's screen (see LockActivity). -->
         <activity
             android:name="com.winlator.star.lock.LockActivity"
             android:theme="@style/AppThemeFullscreen.Dark"
@@ -147,7 +147,7 @@
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="nosensor"
             android:resizeableActivity="false"
             android:exported="false"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation|uiMode"

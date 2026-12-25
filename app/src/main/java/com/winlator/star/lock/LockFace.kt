@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BatteryFull
@@ -75,6 +76,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -119,6 +122,26 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private const val HOLD_MS = 450
+
+/**
+ * Shows [content] in landscape on a screen that stays upright. The picture's top is at the phone's right side, where it is in
+ * ordinary landscape; [turned] puts it at the left side. A screen that is wide already shows it as it is.
+ */
+@Composable
+internal fun Sideways(turned: Boolean, content: @Composable () -> Unit) {
+    // The bottom of the picture is a side of the phone, where a swipe would otherwise be Android's "back".
+    Box(
+        Modifier.fillMaxSize().systemGestureExclusion().layout { m, c ->
+            val w = c.maxWidth
+            val h = c.maxHeight
+            if (w >= h) { val p = m.measure(c); layout(w, h) { p.place(0, 0) } }
+            else {
+                val p = m.measure(Constraints.fixed(h, w))
+                layout(w, h) { p.placeWithLayer((w - h) / 2, (h - w) / 2) { rotationZ = if (turned) -90f else 90f } }
+            }
+        },
+    ) { content() }
+}
 
 /** The lock screen as it works: swiping lifts the clock away, the circle fills while it is held. */
 @Composable

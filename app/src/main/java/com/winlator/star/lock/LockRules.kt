@@ -40,6 +40,16 @@ internal object LockRules {
         else -> (hour * n / 24).coerceIn(0, n - 1)
     }
 
+    /**
+     * Whether the sideways picture is the other way round. [degrees] is how far the phone is turned clockwise from upright, or
+     * less than 0 lying flat; in between and held upright it stays as it [was].
+     */
+    fun turned(degrees: Int, was: Boolean): Boolean = when (degrees) {
+        in 50..130 -> true
+        in 230..310 -> false
+        else -> was
+    }
+
     /** After this many times in a row that the lock screen did not stay up for a moment, it switches itself off. */
     const val MAX_FAILS = 3
 
