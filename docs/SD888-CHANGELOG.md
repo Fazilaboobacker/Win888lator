@@ -7,6 +7,7 @@ Tested on virtual Android 13 and 14 phones, not on a real one yet. The lock scre
 - New: **lock screen** (Appearance > Lock screen). Over the phone's own lock, in landscape, when the power button turns the screen on.
   Opens with a swipe, the circle (tap or hold) or one controller button of your choice; each can be off, but one way by touch stays.
   The phone's PIN is only ever typed on Android's own page. A finger read by the power button skips the lock screen.
+  It draws itself sideways and never turns the phone's screen: turned at the wrong moment, Android 13 can stop taking touches and keys.
 - New: **qylock themes** for it (https://github.com/Darkkal44/qylock): the picture or video, font and colours of 44 themes, fetched
   from qylock's own page one at a time. Or your own picture, video or .zip. No theme files are in this repo.
 - New: **Library > Apps**: every app on the phone, with search, favourites, app info, uninstall, hide and "Add to Games". L2 / R2
